@@ -2,6 +2,10 @@
 
 # Het Leen
 
+**[Завантажити застосунок для iPhone · v1.2](https://github.com/MakotoUwu/HetLeen/releases/download/v1.2/HetLeen-1.2-unsigned.ipa)** &nbsp; · &nbsp; [Реліз і контрольна сума](https://github.com/MakotoUwu/HetLeen/releases/tag/v1.2)
+
+Потрібна iOS 18 або новіша. Для встановлення без Xcode відкрийте [Sideloadly](https://sideloadly.io/) на Mac або ПК з Windows, під’єднайте iPhone, перетягніть IPA у вікно програми й підпишіть його своїм обліковим записом Apple. За безкоштовного облікового запису підпис потрібно [поновлювати кожні сім днів](https://sideloadly.io/faq).
+
 [English](../README.md) · [Сім коротких відео](demos/README.md) · [Офлайн-карти](../Maps/README.md) · [Джерела й автори фото](../SOURCES.md)
 
 Я люблю велопрогулянки з друзями, але часом найцікавіші місця можна побачити лише пішки. У парку Het Leen хотілося залишити велосипеди, пройтися біля ставків, а потім повернутися на маршрут саме там, де ми зупинилися.

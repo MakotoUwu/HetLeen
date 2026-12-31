@@ -29,6 +29,12 @@ xcodebuild test \
 
 Use the test report in Xcode to view the screenshots. If you change targets or build settings, edit [project.yml](../project.yml) and run `xcodegen generate` with [XcodeGen](https://github.com/yonaskolb/XcodeGen) installed. Routine builds use the checked-in project.
 
+## Build the unsigned IPA
+
+After the two setup commands above, run `Tools/build-ipa.sh` on a Mac with Xcode. The script builds the app and Live Activity for an iPhone, removes local source paths from compiler output and checks the package. It saves the unsigned IPA and a SHA-256 checksum in `build/`. Signing happens on the recipient’s computer. Keep provisioning profiles, credentials and personal routes outside the project.
+
+[Version 1.2](https://github.com/MakotoUwu/HetLeen/releases/tag/v1.2) uses the [release workflow](../.github/workflows/ipa.yml) and [installation notes](releases/1.2.md). It packages the verified loop, offline maps and photos. The checksum beside the release applies to that exact build. A separate local build may have a different checksum.
+
 ## Why the GPX is checked
 
 The named photo stops, guide text and estimated arrival times all refer to a specific version of the Routen loop. A silent change to that file could put the wrong advice at a junction.

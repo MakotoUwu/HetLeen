@@ -2,6 +2,10 @@
 
 # Het Leen
 
+**[Download the iPhone app · v1.2](https://github.com/MakotoUwu/HetLeen/releases/download/v1.2/HetLeen-1.2-unsigned.ipa)** &nbsp; · &nbsp; [Install with Sideloadly](docs/releases/1.2.md) &nbsp; · &nbsp; [Release and checksum](https://github.com/MakotoUwu/HetLeen/releases/tag/v1.2)
+
+Requires iOS 18 or later. Sign the unsigned IPA with your Apple Account on a Mac or Windows PC. A free account needs a refresh every seven days. You can skip Xcode when using [Sideloadly](https://sideloadly.io/faq).
+
 I built this iPhone app for bike rides with friends. At Het Leen, some of the paths we want to explore are only accessible on foot. I wanted to park the bikes, walk around the ponds and pick up the ride where we left off.
 
 The built-in guide pairs a **23.4 km cycling loop** in East Flanders with a **1.7 km forest walk** at junction 57. Import your own GPX, add a walk at a stop and take the same idea anywhere. The bike computer keeps your place while you explore on foot. Walking distance stays out of your cycling stats.
