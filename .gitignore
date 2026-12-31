@@ -1,0 +1,18 @@
+# Local setup and device data
+HetLeen/Offline/HetLeen.gpx
+*.ipa
+*.mobileprovision
+*.p12
+*.p8
+*.xcarchive/
+.env*
+.DS_Store
+__pycache__/
+
+# Xcode
+xcuserdata/
+DerivedData/
+build/
+*.xcuserstate
+*.xcresult
+Vendor/
