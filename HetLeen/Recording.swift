@@ -1,0 +1,816 @@
+import Foundation
+import CoreLocation
+import SwiftData
+import SwiftUI
+import Synchronization
+import UserNotifications
+
+struct Sample: Codable, Sendable, Equatable {
+    var point: Geo
+    var time: Date
+    var elevation: Double?
+    var newSegment: Bool
+}
+
+struct Workout: Codable, Sendable, Equatable {
+    var started = Date()
+    var samples: [Sample] = []
+    var distance = 0.0, moving = 0.0, gain = 0.0, progress = 0.0
+    var arrived: [Int:Date] = [:]
+    var parking: Geo?
+    var referenceAltitude: Double?
+    var previous: Sample?
+    var average: Double { moving > 0 ? distance * 3.6 / moving : 0 }
+    mutating func gap() { previous = nil; referenceAltitude = nil }
+
+    // Keep an anchor until movement is large enough to distinguish it from GPS drift.
+    mutating func record(_ point: Geo, at date: Date, accuracy: Double, speed: Double,
+                         elevation: Double?) {
+        guard (0...35).contains(accuracy), CLLocationCoordinate2DIsValid(point.cl),
+              speed.isFinite, elevation?.isFinite != false,
+              date > (samples.last?.time ?? .distantPast) else { return }
+        var segment = true
+        if let prev = previous {
+            let delta = date.timeIntervalSince(prev.time), d = point.meters(to: prev.point)
+            guard delta > 0 else { return }
+            if delta <= 25 {
+                guard d <= max(12, delta * 19), d > max(4, min(16, accuracy*0.9)),
+                      speed < 0 ? d/delta >= 0.7 : speed >= 0.7 else { return }
+                moving += delta
+                distance += d
+                segment = false
+            }
+        }
+        if segment { referenceAltitude = nil }
+        if let elevation {
+            if let ref = referenceAltitude {
+                if abs(elevation - ref) >= 4 {
+                    gain += max(0, elevation-ref)
+                    referenceAltitude = elevation
+                }
+            } else { referenceAltitude = elevation }
+        }
+        let sample = Sample(point: point, time: date, elevation: elevation, newSegment: segment)
+        previous = sample
+        samples.append(sample)
+    }
+    func gpx(title: String = "Het Leen") -> Data {
+        var xml = GPX.header + "<trk><name>\(GPX.escape(title))</name><trkseg>"
+        let iso = ISO8601DateFormatter()
+        for (i,s) in samples.enumerated() {
+            if i > 0 && s.newSegment { xml += "</trkseg><trkseg>" }
+            xml += "<trkpt lat=\"\(s.point.lat)\" lon=\"\(s.point.lon)\">"
+            if let ele = s.elevation { xml += "<ele>\(ele)</ele>" }
+            xml += "<time>\(iso.string(from: s.time))</time></trkpt>"
+        }
+        return Data((xml + "</trkseg></trk></gpx>").utf8)
+    }
+}
+
+@Model final class SavedRide {
+    var date: Date
+    var end: Date
+    var distance: Double
+    var moving: Double
+    var gain: Double
+    @Attribute(.externalStorage) var recording: Data
+    var title: String?
+    init(_ ride: Workout, end: Date, title: String? = nil) {
+        self.title = title
+        date = ride.started
+        self.end = end
+        distance = ride.distance
+        moving = ride.moving
+        gain = ride.gain
+        recording = ride.gpx(title: title ?? "Het Leen")
+    }
+    func export() throws -> URL {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("Ride-\(Int(date.timeIntervalSince1970)).gpx")
+        try recording.write(to: file, options: .atomic)
+        return file
+    }
+}
+
+enum Panel: Identifiable, Equatable {
+    case checkpoint(Int), settings, park, plan, lunch, rental, detail, sources, gps
+    case landmark(ParkLandmark), tripStop(Int), parking, maps
+    var id: String { String(describing: self) }
+}
+
+// Save route geometry and photos once at selection time. Recovery writes
+// carry only the selected ID and ride state, even on a long custom route.
+private struct RideDraft: Codable, Sendable, Equatable {
+    var workout: Workout
+    var tripID: UUID?
+    var walking: Bool
+    var walkStopID: Int?
+    var visited: Set<Int>
+
+    // Samples are append-only and time-ordered. Comparing the final sample
+    // and metadata avoids retaining or rescanning the full ride on every fix.
+    var signature: RideDraft {
+        var value = self
+        value.workout.samples = Array(workout.samples.suffix(1))
+        return value
+    }
+
+    func save(to url: URL) throws {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try JSONEncoder().encode(self).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+}
+
+private final class DraftWriter: Sendable {
+    let queue = DispatchQueue(label: "HetLeen.ride-backups", qos: .utility)
+    private let previous = Mutex<RideDraft?>(nil)
+
+    func writeIfNeeded(_ state: RideDraft, to url: URL) throws {
+        dispatchPrecondition(condition: .onQueue(queue))
+        let signature = state.signature
+        guard previous.withLock({ $0 != signature }) else { return }
+        try state.save(to: url)
+        previous.withLock { $0 = signature }
+    }
+}
+
+@Observable @MainActor final class Ride: NSObject, @preconcurrency CLLocationManagerDelegate {
+    enum Mode { case idle, preview, live, paused, walking }
+    var mode = Mode.idle
+    var active: Bool { mode != .idle }
+    var previewing: Bool { mode == .preview }
+    private(set) var walkMap = false
+    var tab = 0
+    var panel: Panel?
+    var message: String?
+    var plan = Plan() {
+        didSet { UserDefaults.standard.set(try? JSONEncoder().encode(plan), forKey: "plan") }
+    }
+    private(set) var trip: Trip?
+    private(set) var walkStopID: Int?
+    private(set) var restoredWalking = false
+    private var visitsKey: String { trip.map { "visits." + $0.id.uuidString } ?? "visits" }
+    private var parkingKey: String { trip.map { "standaloneBike." + $0.id.uuidString } ?? "standaloneBike" }
+    var visited = Set<Int>() {
+        didSet {
+            if !simulated {
+                if let trip {
+                    UserDefaults.standard.set(Self.stopIDs(visited, in: trip), forKey: visitsKey)
+                } else {
+                    UserDefaults.standard.set(Array(visited), forKey: visitsKey)
+                }
+            }
+        }
+    }
+    var track: Track { trip?.track ?? .loop }
+    var walkTrack: Track? {
+        guard let trip else { return ParkData.walk }
+        guard let id = walkStopID, trip.stops.indices.contains(id) else { return nil }
+        return trip.stops[id].walk
+    }
+    var walkPoint: Geo? {
+        guard let id = walkStopID, track.stops.indices.contains(id) else { return nil }
+        return track.stops[id].point
+    }
+    var pace: Int { trip?.pace ?? plan.pace }
+    func planned(_ stop: Checkpoint) -> Int { trip?.planned(stop) ?? plan.planned(stop) }
+    func stopMinutes(_ index: Int) -> Int {
+        guard let trip else { return plan.stop(index) }
+        return trip.stops.indices.contains(index) ? trip.stops[index].minutes : 0
+    }
+    var workout = Workout()
+    var position: Geo?
+    var heading = 0.0
+    var speed = 0.0
+    var accuracy = -1.0
+    var deviation = 0.0
+    var now = Date()
+    var lastFix: Date?
+    var autoStopped = false
+    var playing = true
+    var previewMeters = 0.0
+    var follow = false
+    var northUp = false
+    var showTabs = true
+    var focusPoint: Geo?
+    var resetMap = UUID()
+    var denied = false
+    var restoring = false
+    var imported: Track?
+    var importing = false
+    var isLocating = false
+    var outsideMap = false
+    var accessDistance: Double?
+    var sharing: URL?
+    var progress: Double { previewing ? previewMeters : workout.progress }
+    var remaining: Double { max(0,track.length-progress) }
+    var offRoute: Bool { deviation > 65 && mode == .live && !walkMap && !stale }
+    var stale: Bool {
+        guard !previewing else { return false }
+        // A one-shot location can outlive the ride timer while the app is idle.
+        guard let lastFix else { return true }
+        return max(now, Date()).timeIntervalSince(lastFix) > 20
+    }
+    var next: Checkpoint {
+        if mode != .preview && progress < 25 && workout.arrived[0] == nil { return track.stops[0] }
+        return track.next(progress)
+    }
+    var actualPosition: Geo? { previewing ? track.at(previewMeters) : position }
+    var direction: Double { previewing ? track.bearing(previewMeters) : heading }
+    var currentSpeed: Double { previewing ? (playing ? Double(pace) : 0) : speed }
+    var etaSpeed: Double {
+        if !previewing && workout.moving > 100 { return max(5, min(35,workout.average)) }
+        return Double(pace)
+    }
+    private var currentStop: Checkpoint? {
+        track.stops.filter { abs($0.meters - progress) <= 45 && workout.arrived[$0.id] != nil }
+            .min { abs($0.meters - progress) < abs($1.meters - progress) }
+    }
+    var stopTime: Double {
+        guard let stop = currentStop, let date = workout.arrived[stop.id] else { return 0 }
+        return max(0, now.timeIntervalSince(date))
+    }
+    private func minute(_ date: Date) -> Int {
+        guard trip != nil else { return belgianMinute(date) }
+        let cal = Calendar.current
+        return cal.component(.hour, from: date) * 60 + cal.component(.minute, from: date)
+    }
+    func eta(_ stop: Checkpoint) -> Int {
+        if previewing || !active { return planned(stop) }
+        if let date = workout.arrived[stop.id] { return minute(date) }
+        let at = currentStop?.id
+        let elapsedMinutes = Int(stopTime / 60)
+        let breaks = track.stops.prefix(stop.id).reduce(0) { total, checkpoint in
+            if checkpoint.meters < progress - 45 { return total }
+            if checkpoint.id != at && workout.arrived[checkpoint.id] != nil { return total }
+            return total + max(0, stopMinutes(checkpoint.id) - (checkpoint.id == at ? elapsedMinutes : 0))
+        }
+        return minute(now) + plan.rideMinutes(stop.meters - progress, speed: etaSpeed) + breaks
+    }
+    var elapsed: Double { max(0,now.timeIntervalSince(workout.started)) }
+    var movingTime: Double { previewing ? progress * 3.6 / Double(pace) : workout.moving }
+    var ridden: Double { previewing ? progress : workout.distance }
+    var paused: Bool { mode == .paused || (previewing && !playing) }
+    var canSaveBike: Bool { position != nil && accuracy > 0 && accuracy <= 35 && !stale && !previewing }
+    var bike: Geo? { workout.parking }
+    var insideArea: Bool { !outsideMap || previewing }
+    @ObservationIgnored private let gps = CLLocationManager()
+    @ObservationIgnored private var stillSince: Date?
+    @ObservationIgnored private var lastSaved = Date.distantPast
+    @ObservationIgnored private var lastWarned = Date.distantPast
+    @ObservationIgnored private var offCount = 0
+    @ObservationIgnored private let draft: URL
+    @ObservationIgnored private let simulated: Bool
+    @ObservationIgnored private let backups = DraftWriter()
+    private var selection: URL { draft.appendingPathExtension("trip") }
+
+    init(testFile: URL? = nil) {
+        var location = URL.applicationSupportDirectory.appendingPathComponent("InProgress.json")
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-isolatedTrips") {
+            location = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        }
+        #endif
+        draft = testFile ?? location
+        simulated = testFile != nil
+        super.init()
+        if !simulated {
+            if let data = UserDefaults.standard.data(forKey: "plan"), let p = try? JSONDecoder().decode(Plan.self, from: data) { plan = p }
+            gps.delegate = self
+        }
+        gps.desiredAccuracy = kCLLocationAccuracyBest
+        gps.activityType = .fitness
+        gps.distanceFilter = kCLDistanceFilterNone
+        gps.pausesLocationUpdatesAutomatically = false
+        let decoder = JSONDecoder()
+        if FileManager.default.fileExists(atPath: selection.path) {
+            do { trip = try decoder.decode(Trip.self, from: Data(contentsOf: selection)) }
+            catch { message = t("Could not load the selected trip.", "Не вдалося відкрити вибрану поїздку.") }
+        }
+        loadParking()
+        loadVisits()
+        guard FileManager.default.fileExists(atPath: draft.path) else { return }
+        do {
+            let data = try Data(contentsOf: draft)
+            if let saved = try? decoder.decode(RideDraft.self, from: data) {
+                guard saved.tripID == trip?.id else { throw GPX.Problem.badTrack }
+                workout = saved.workout
+                walkStopID = saved.walkStopID.flatMap { track.stops.indices.contains($0) ? $0 : nil }
+                restoredWalking = saved.walking
+                visited = saved.visited
+            } else {
+                // Early versions stored the workout directly and only offered Het Leen.
+                workout = try decoder.decode(Workout.self, from: data)
+                trip = nil
+                loadVisits()
+                visited.formUnion(workout.arrived.keys)
+            }
+            workout.gap()
+            mode = .paused
+            restoring = true
+        } catch {
+            message = t("Could not restore this ride. Its route or recording is unavailable.",
+                        "Не вдалося відновити поїздку. Її маршрут або запис недоступний.")
+        }
+    }
+
+    // Positions can change when stops are inserted, deleted or moved. Convert
+    // legacy positions using the saved plan before an editor changes its order.
+    private static func stopIDs(_ positions: Set<Int>, in trip: Trip) -> [String] {
+        trip.stops.indices.filter(positions.contains).map { trip.stops[$0].id.uuidString }
+    }
+
+    static func migrateVisits(for trip: Trip, defaults: UserDefaults = .standard) {
+        let key = "visits." + trip.id.uuidString
+        guard let old = defaults.array(forKey:key) as? [Int], !old.isEmpty else { return }
+        defaults.set(stopIDs(Set(old), in:trip), forKey:key)
+    }
+
+    private func loadVisits() {
+        if simulated { visited = []; return }
+        if let trip {
+            Self.migrateVisits(for:trip)
+            let ids = Set(UserDefaults.standard.stringArray(forKey:visitsKey) ?? [])
+            visited = Set(trip.stops.indices.filter { ids.contains(trip.stops[$0].id.uuidString) })
+        } else {
+            visited = Set(UserDefaults.standard.array(forKey: visitsKey) as? [Int] ?? [])
+        }
+    }
+
+    private func loadParking() {
+        workout.parking = nil
+        guard !simulated else { return }
+        let defaults = UserDefaults.standard
+        if defaults.object(forKey:"parkingByTrip") == nil {
+            // The original single pin belonged to the plan selected at upgrade.
+            if trip != nil, let old = defaults.array(forKey:"standaloneBike") {
+                defaults.set(old, forKey:parkingKey)
+                defaults.removeObject(forKey:"standaloneBike")
+            }
+            defaults.set(true,forKey:"parkingByTrip")
+        }
+        if let coords = defaults.array(forKey:parkingKey) as? [Double], coords.count == 2 {
+            let pin = Geo(coords[0],coords[1])
+            if CLLocationCoordinate2DIsValid(pin.cl) { workout.parking = pin }
+        }
+    }
+
+    func selectTrip(_ value: Trip?, savedInLibrary: Bool = false) {
+        guard !active else { return }
+        do {
+            if let value {
+                try FileManager.default.createDirectory(at: selection.deletingLastPathComponent(), withIntermediateDirectories: true)
+                // The library writes immutable files by atomic replacement.
+                // Reuse those exact bytes for the recovery snapshot. This saves
+                // a second large photo/geometry encode on the UI thread.
+                let data: Data
+                if savedInLibrary {
+                    data = try Data(contentsOf:TripLibrary.url(value.id), options:.mappedIfSafe)
+                } else {
+                    data = try value.data()
+                }
+                try data.write(to:selection,options:[.atomic,.completeFileProtectionUntilFirstUserAuthentication])
+            } else if FileManager.default.fileExists(atPath: selection.path) {
+                try FileManager.default.removeItem(at: selection)
+            }
+        } catch {
+            message = t("Could not save the selected trip.", "Не вдалося зберегти вибрану поїздку.")
+            return
+        }
+        let switching = trip?.id != value?.id
+        if let old = trip, let value, old.id == value.id {
+            // Editor operations can move a stop to a different position.
+            let ids = Set(old.stops.indices.filter { visited.contains($0) }.map { old.stops[$0].id })
+            trip = value
+            visited = Set(value.stops.indices.filter { ids.contains(value.stops[$0].id) })
+        } else {
+            trip = value
+            loadVisits()
+        }
+        if switching { loadParking() }
+        walkMap = false
+        walkStopID = nil
+        restoredWalking = false
+        accessDistance = nil
+        deviation = 0
+        outsideMap = false
+        previewMeters = 0
+        tab = 0
+        overview()
+    }
+
+    func frame(_ point: Geo? = nil) {
+        focusPoint = point
+        follow = false
+        resetMap = UUID()
+    }
+    func showOnMap(_ point: Geo, walk walking: Bool = false) {
+        // Inspecting a lunch spot must never interrupt a live recording.
+        // Only an explicit Walk action switches a recording to walking.
+        if walking && (!active || previewing) {
+            walk()
+            frame(point)
+            return
+        }
+        panel = nil
+        tab = 0
+        // Looking up a junction while on foot must not restart the bike computer.
+        walkMap = mode == .walking
+        frame(point)
+    }
+    func returnToRide() {
+        if mode == .walking || restoredWalking {
+            resumeCycling()
+        } else if previewing {
+            walkMap = false
+            walkStopID = nil
+            follow = true
+            resetMap = UUID()
+        } else {
+            walkMap = false
+            walkStopID = nil
+            overview()
+        }
+    }
+    func overview() { frame() }
+    func preview() {
+        guard mode == .idle else { return }
+        gps.stopUpdatingLocation()
+        isLocating = false
+        previewMeters = 0
+        mode = .preview
+        walkMap = false
+        walkStopID = nil
+        tab = 0
+        showTabs = false
+        playing = true
+        follow = true
+        resetMap = UUID()
+    }
+    func advance(_ secs: Double) {
+        if previewing && playing && !walkMap {
+            previewMeters = min(track.length,previewMeters+secs*90)
+            if remaining < 1 { playing = false }
+        }
+    }
+    func tick() {
+        now = Date()
+        if mode == .live && stale { speed = 0 }
+    }
+    func start() {
+        guard mode == .idle else { return }
+        let pin = workout.parking
+        workout = Workout()
+        workout.parking = pin
+        walkStopID = nil
+        restoredWalking = false
+        offCount = 0
+        lastWarned = .distantPast
+        deviation = 0
+        accessDistance = nil
+        visited = []
+        walkMap = false
+        tab = 0
+        showTabs = false
+        resume()
+    }
+    func locate() {
+        if simulated { return }
+        isLocating = true
+        switch gps.authorizationStatus {
+        case .notDetermined: gps.requestWhenInUseAuthorization()
+        case .authorizedWhenInUse, .authorizedAlways:
+            denied = false
+            gps.allowsBackgroundLocationUpdates = mode == .live || mode == .walking
+            gps.showsBackgroundLocationIndicator = true
+            if mode == .live || mode == .walking { gps.startUpdatingLocation() }
+            else { gps.requestLocation() }
+        default:
+            denied = true
+            lastFix = nil
+            speed = 0
+            accuracy = -1
+            isLocating = false
+            if mode == .live || mode == .walking { pause() }
+            panel = .gps
+        }
+    }
+    func saveParking() {
+        guard let pos = position, canSaveBike else { locate(); return }
+        setParking(pos)
+    }
+
+    func setParking(_ point: Geo) {
+        guard CLLocationCoordinate2DIsValid(point.cl), !previewing else { return }
+        workout.parking = point
+        if active { persist() }
+        else if !simulated { UserDefaults.standard.set([point.lat, point.lon], forKey: parkingKey) }
+    }
+
+    // Looking for the bike only changes the map. The rider must explicitly
+    // resume cycling before new points count as bike distance again.
+    func findBike() {
+        guard let bike else { panel = .parking; return }
+        if mode == .live || (mode == .paused && restoredWalking) {
+            walk()
+        }
+        panel = nil
+        tab = 0
+        frame(bike)
+    }
+
+    func nearestPlannedWalk(within radius: Double) -> Checkpoint? {
+        guard let trip else { return nil }
+        let distance = progress
+        return trip.track.stops.lazy.filter { trip.stops[$0.id].isWalk && abs($0.meters - distance) <= radius }
+            .min { abs($0.meters - distance) < abs($1.meters - distance) }
+    }
+
+    func walk() {
+        if restoredWalking || walkMap {
+            openWalk(at: walkStopID)
+        } else if trip != nil {
+            openWalk(at: nearestPlannedWalk(within:active ? 240 : .infinity)?.id)
+        } else {
+            openWalk(at: 12)
+        }
+    }
+
+    func walk(stopID: Int) {
+        guard track.stops.indices.contains(stopID) else { return }
+        openWalk(at: stopID)
+    }
+
+    private func openWalk(at stopID: Int?) {
+        tab = 0
+        panel = nil
+        walkMap = true
+        walkStopID = stopID
+        if mode == .live || mode == .paused {
+            let nearWalk = stopID.map { id in
+                position.map { $0.meters(to: track.stops[id].point) < 240 } ?? false
+            } ?? true
+            if !restoredWalking && bike == nil && canSaveBike && nearWalk {
+                workout.parking = position
+            }
+            mode = .walking
+            restoring = false
+            restoredWalking = false
+            workout.gap()
+            speed = 0
+            autoStopped = false
+            stillSince = nil
+            offCount = 0
+            persist()
+            locate()
+        }
+        if previewing { playing = false }
+        if walkTrack == nil {
+            let here = canSaveBike ? position : nil
+            let center = mode == .walking ? (bike ?? here ?? walkPoint) : walkPoint
+            frame(center ?? track.at(progress))
+        } else {
+            overview()
+        }
+        applyPower()
+    }
+
+    func pause() {
+        if previewing { playing = false; return }
+        guard active else { return }
+        restoredWalking = mode == .walking || restoredWalking
+        mode = .paused
+        walkMap = false
+        speed = 0
+        workout.gap()
+        gps.stopUpdatingLocation()
+        gps.allowsBackgroundLocationUpdates = false
+        isLocating = false
+        persist()
+        applyPower()
+    }
+
+    func resume() {
+        if restoredWalking { walk() }
+        else { resumeCycling() }
+    }
+
+    func resumeCycling() {
+        if previewing {
+            walkMap = false
+            walkStopID = nil
+            if remaining < 1 { previewMeters = 0 }
+            playing = true
+            return
+        }
+        // The pin has served its purpose. A later walking leg gets its own.
+        if mode == .walking || restoredWalking {
+            workout.parking = nil
+            if !simulated { UserDefaults.standard.removeObject(forKey: parkingKey) }
+        }
+        mode = .live
+        walkMap = false
+        walkStopID = nil
+        restoring = false
+        restoredWalking = false
+        autoStopped = false
+        stillSince = nil
+        offCount = 0
+        deviation = 0
+        now = Date()
+        workout.gap()
+        follow = true
+        resetMap = UUID()
+        locate()
+        applyPower()
+        persist()
+    }
+    func finish(context: ModelContext, save: Bool) {
+        if !previewing {
+            pause()
+            if save && workout.samples.count >= 2 {
+                let record = SavedRide(workout, end: now, title: trip?.title)
+                context.insert(record)
+                do { try context.save() } catch {
+                    context.rollback()
+                    message = t("Could not save your ride. Keep it paused and try again.", "Не вдалося зберегти поїздку. Залиште її на паузі та повторіть.")
+                    return
+                }
+            }
+            // pause() already flushed any outstanding periodic writes.
+            try? FileManager.default.removeItem(at: draft)
+            if !simulated { UserDefaults.standard.removeObject(forKey: parkingKey) }
+            position = nil
+            lastFix = nil
+            workout = Workout()
+            if save { tab = 3 }
+        }
+        mode = .idle
+        restoring = false
+        restoredWalking = false
+        walkStopID = nil
+        accessDistance = nil
+        deviation = 0
+        autoStopped = false
+        walkMap = false
+        previewMeters = 0
+        showTabs = true
+        overview()
+        applyPower()
+    }
+    func applyPower() {
+        UIApplication.shared.isIdleTimerDisabled = mode == .live && UserDefaults.standard.bool(forKey: "awake")
+    }
+    private var snapshot: RideDraft {
+        RideDraft(workout: workout, tripID: trip?.id, walking: mode == .walking || restoredWalking,
+                  walkStopID: walkStopID, visited: visited)
+    }
+    private func backupFailed() {
+        message = t("Could not back up ride progress.", "Не вдалося зберегти поточний запис.")
+    }
+
+    // Transitions, backgrounding and finishing flush the serial queue first.
+    // During normal riding the location callback only hands off a snapshot.
+    func persist() {
+        guard active && !previewing else { return }
+        let state = snapshot, url = draft
+        do {
+            try backups.queue.sync { try backups.writeIfNeeded(state, to: url) }
+            lastSaved = Date()
+        } catch { backupFailed() }
+    }
+
+    private func persistInBackground() {
+        let state = snapshot, url = draft
+        lastSaved = Date()
+        backups.queue.async { [weak self, backups] in
+            do { try backups.writeIfNeeded(state, to: url) }
+            catch { Task { @MainActor [weak self] in self?.backupFailed() } }
+        }
+    }
+
+    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        if manager.authorizationStatus == .notDetermined { return }
+        if isLocating || mode == .live || mode == .walking { locate() }
+    }
+    func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        if (error as? CLError)?.code == .denied {
+            lastFix = nil
+            speed = 0
+            denied = true
+            isLocating = false
+            if mode == .live || mode == .walking { pause() }
+            panel = .gps
+        } else if !active || mode == .paused {
+            isLocating = false
+            message = t("No GPS fix yet. Try outdoors.", "Немає сигналу GPS. Спробуйте надворі.")
+        }
+    }
+    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        guard !previewing else { return }
+        let received = Date()
+        for fix in locations where (-2...20).contains(received.timeIntervalSince(fix.timestamp)) {
+            receive(fix)
+        }
+        if mode == .idle || mode == .paused {
+            isLocating = false
+            if outsideMap { message = t("You are outside the Eeklo offline map. Use Preview to explore the loop.","Ви за межами карти Екло. Скористайтеся переглядом.") }
+            else if let position, !stale { frame(position) }
+            else { message = t("Waiting for accurate GPS. Try again outside.", "Спробуйте визначити місце надворі.") }
+        }
+    }
+    func receive(_ fix: CLLocation) {
+        defer { if !simulated { RideStatus.shared.sync(self) } }
+        let point = Geo(fix.coordinate.latitude,fix.coordinate.longitude)
+        let date = fix.timestamp
+        guard !previewing, CLLocationCoordinate2DIsValid(fix.coordinate),
+              fix.speed.isFinite, (0...35).contains(fix.horizontalAccuracy),
+              date > (lastFix ?? .distantPast) else { return }
+        if let old = position, let lastFix, date.timeIntervalSince(lastFix) < 12,
+           old.meters(to: point) > max(40, date.timeIntervalSince(lastFix)*20) { return }
+        now = .now
+        lastFix = date
+        position = point
+        outsideMap = trip == nil && (!(51.099...51.217).contains(point.lat) || !(3.515...3.68).contains(point.lon))
+        accuracy = fix.horizontalAccuracy
+        if (0...360).contains(fix.course) && fix.speed > 1 {
+            let delta = (fix.course-heading+540).truncatingRemainder(dividingBy:360)-180
+            heading = (heading + delta * (workout.samples.isEmpty ? 1 : 0.52) + 360).truncatingRemainder(dividingBy:360)
+        }
+        guard mode == .live else { return }
+        speed = max(0,fix.speed*3.6)
+        if fix.speed >= 0 && fix.speed < 0.7 {
+            stillSince = stillSince ?? date
+            if date.timeIntervalSince(stillSince!) > 8 {
+                autoStopped = true
+                speed = 0
+                workout.gap()
+            }
+        } else { autoStopped = false; stillSince = nil }
+
+        guard !autoStopped else { return }
+        workout.record(point, at: date, accuracy: accuracy, speed: fix.speed,
+                       elevation: (0...6).contains(fix.verticalAccuracy) ? fix.altitude : nil)
+        let arrived = updateProgress(point, date: date)
+        if arrived || Date().timeIntervalSince(lastSaved) > 8 { persistInBackground() }
+    }
+
+    private func updateProgress(_ point: Geo, date: Date) -> Bool {
+        let route = track
+        let match = route.match(point, near: workout.progress)
+        accessDistance = nil
+        if trip == nil, workout.progress < 50 || workout.progress > route.length - 45 {
+            let approach = ParkData.approach.match(point)
+            if approach.offset < 65 && match.offset > 38 {
+                accessDistance = ParkData.approach.length - approach.meters
+                offCount = 0
+                deviation = approach.offset
+                return false
+            }
+        }
+        // Keep recording the return leg, but don't start a second lap when
+        // the rider turns around after crossing the finish.
+        if workout.progress >= route.length {
+            deviation = 0
+            return false
+        }
+        deviation = match.offset
+        if offRoute {
+            offCount += 1
+            if offCount >= 3 && date.timeIntervalSince(lastWarned) > 120 {
+                lastWarned = date
+                if !simulated { UINotificationFeedbackGenerator().notificationOccurred(.warning) }
+                notify(title: t("Off route", "Поза маршрутом"),
+                       body: distanceText(deviation)+t(" from the route. Check the map when stopped.",
+                                                       " від маршруту. Зупиніться й перевірте карту."))
+            }
+            return false
+        }
+        offCount = 0
+        let seam = min(150, route.length / 10)
+        if route.isLoop && workout.progress < seam && match.meters > route.length - seam { return false }
+        let threshold = min(8, route.length / 15)
+        let reachedEnd = route.length - match.meters < threshold && point.meters(to: route.points.last!) < threshold
+        let finishedNow = reachedEnd && workout.progress < route.length
+        workout.progress = reachedEnd ? route.length : match.meters
+        guard let stop = route.nearby(point, progress: workout.progress), workout.arrived[stop.id] == nil else {
+            return finishedNow
+        }
+        visited.insert(stop.id)
+        workout.arrived[stop.id] = date
+        if !simulated { UINotificationFeedbackGenerator().notificationOccurred(.success) }
+        let hasWalk = trip.map { $0.stops[stop.id].isWalk } ?? (stop.id == 12 && plan.walkMinutes > 0)
+        let detail = trip.map { $0.stops[stop.id].note } ?? stop.junction
+        notify(title: stop.title, body: hasWalk
+               ? t("Park your bike and start the walk.", "Припаркуйте велосипед і почніть прогулянку.")
+               : detail)
+        return true
+    }
+    private func notify(title: String, body: String) {
+        guard !simulated, UserDefaults.standard.bool(forKey: "alerts") else { return }
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.sound = .default
+        UNUserNotificationCenter.current().add(.init(identifier: UUID().uuidString, content: content, trigger: nil))
+    }
+}

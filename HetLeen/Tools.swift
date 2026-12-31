@@ -1,0 +1,181 @@
+import SwiftUI
+import SwiftData
+import UserNotifications
+import UniformTypeIdentifiers
+
+struct Statistics: View {
+    @Environment(Ride.self) var ride
+    var body: some View {
+        List {
+            Section(t("Cycling","Велосипедом")) {
+                LabeledContent(t("Distance","Відстань"),value:km(ride.ridden))
+                LabeledContent(t("Remaining","Залишилось"),value:km(ride.remaining))
+                LabeledContent(t("Moving time","Час руху"),value:duration(Int(ride.movingTime/60)))
+                LabeledContent(t("Average","Середня швидкість"),value:String(format:"%.1f",ride.previewing ? Double(ride.pace) : ride.workout.average)+t(" km/h"," км/год"))
+                if !ride.previewing {
+                    LabeledContent(t("Elapsed","Минуло"),value:duration(Int(ride.elapsed/60)))
+                    LabeledContent(t("Ascent · estimate","Набір висоти"),value:distanceText(ride.workout.gain))
+                    LabeledContent("GPS",value:ride.stale ? "—" : "±"+distanceText(ride.accuracy))
+                }
+            }
+            Section(t("Ahead","Попереду")) {
+                LabeledContent(ride.next.title,value:clock(ride.eta(ride.next)))
+                LabeledContent(t("Finish estimate","Прогноз фінішу"),value:clock(ride.eta(ride.track.stops.last!)))
+                Button(t("View plan","План дня")) { ride.panel = nil;ride.showTabs = true;ride.tab = 1 }
+                Button(ride.trip == nil ? t("Walk at 57","Прогулянка на 57") : t("Switch to walking","Перейти до прогулянки")) { ride.walk() }
+            }
+        }.navigationTitle(t("Ride stats","Статистика"))
+    }
+}
+struct History: View {
+    @Environment(Ride.self) var ride
+    @Environment(\.modelContext) var context
+    @State private var preparing = false
+    @Query(sort:\SavedRide.date,order:.reverse) var rides:[SavedRide]
+    var body: some View {
+        NavigationStack {
+            List {
+                if ride.active {
+                    Button { ride.tab = 0 } label:{
+                        Label(ride.previewing ? t("Return to preview","До перегляду") : t("Return to active ride","До поїздки"),systemImage:"location.fill")
+                    }
+                }
+                if rides.isEmpty {
+                    ContentUnavailableView {
+                        Label(t("No rides yet","Поки що поїздок немає"),systemImage:"bicycle")
+                    } description: {
+                        Text(t("Finished rides stay on this iPhone. Try the loop in preview without recording GPS.", "Поїздки зберігаються на цьому iPhone. Перегляд працює без запису GPS."))
+                    } actions: {
+                        if !ride.active { Button(t("Preview route","Переглянути маршрут")) { ride.preview() }.buttonStyle(.borderedProminent) }
+                    }.listRowBackground(Color.clear)
+                }
+                ForEach(rides) { item in
+                    VStack(alignment:.leading,spacing:10) {
+                        Text(item.date,format:.dateTime.day().month().year().hour().minute()).font(.caption).foregroundStyle(.secondary)
+                        Text((item.title ?? "Het Leen")+" · "+km(item.distance)).font(.headline)
+                        Text(duration(Int(item.moving/60))+"  ·  "+String(format:"%.1f", item.distance*3.6/max(1,item.moving))+t(" km/h"," км/год")+"  ·  ↑ "+distanceText(item.gain))
+                            .font(.subheadline)
+                        if !ride.active {
+                            Button {
+                                preparing = true
+                                let bytes = item.recording
+                                let name = String(((item.title ?? "Het Leen") + " · " + item.date.formatted(date:.abbreviated,time:.omitted)).prefix(100))
+                                Task {
+                                    defer { preparing = false }
+                                    do {
+                                        let trip = try await Task.detached { try Trip.fromGPX(bytes,title:name) }.value
+                                        guard !ride.active, TripInbox.shared.pending == nil else { return }
+                                        TripInbox.shared.pending = trip
+                                        ride.tab = 4
+                                    } catch { ride.message = error.localizedDescription }
+                                }
+                            } label: {
+                                Label(t("Use as route","Створити маршрут"),systemImage:"point.topleft.down.to.point.bottomright.curvepath")
+                            }.buttonStyle(.borderless).disabled(preparing).accessibilityIdentifier("rideToRoute")
+                        }
+                        ShareLink(item:RideFile(data:item.recording),preview:SharePreview("GPX")){ Label(t("Export ride","Експорт поїздки")+" · GPX",systemImage:"square.and.arrow.up") }.buttonStyle(.borderless)
+                    }.padding(.vertical,8)
+                }.onDelete { offsets in
+                    for i in offsets { context.delete(rides[i]) }
+                    do { try context.save() } catch { context.rollback(); ride.message = error.localizedDescription }
+                }
+                Section { GPXActions() }
+            }.navigationTitle(t("Rides","Поїздки"))
+                .toolbar { ToolbarItem(placement:.topBarTrailing) {
+                    Button { ride.panel = .settings } label:{ Image(systemName:"gearshape") }
+                } }
+        }
+    }
+}
+
+private struct RideFile: Transferable {
+    var data: Data
+    static var transferRepresentation: some TransferRepresentation {
+        DataRepresentation(exportedContentType:UTType(importedAs:"com.topografix.gpx")) { $0.data }.suggestedFileName("Ride.gpx")
+    }
+}
+struct GPXActions:View {
+    @Environment(Ride.self) var ride
+    var body: some View {
+        if let trip = ride.trip { TripShareButton(trip:trip) }
+        else { ShareLink(item:resource("HetLeen.gpx")) { Label(t("Share route GPX","Поділитися GPX"),systemImage:"square.and.arrow.up") } }
+        Button { ride.tab = 4 } label:{ Label(t("My routes & GPX import","Мої маршрути й імпорт GPX"),systemImage:"folder") }
+        ActionLink("cycle.travel","https://cycle.travel/map","bicycle")
+    }
+}
+struct Settings: View {
+    @Environment(Ride.self) var ride
+    @AppStorage("pitch") private var pitch = 53.0
+    @AppStorage("awake") private var awake = false
+    @AppStorage("alerts") private var alerts = false
+    @AppStorage("autoZoom") private var autoZoom = true
+    @State private var permissionMessage = false
+    var body: some View {
+        @Bindable var ride = ride
+        Form {
+            Section(t("Map","Карта")) {
+                Button { ride.panel = .maps } label: { Label(t("Map & layers","Карта та шари"),systemImage:"square.3.layers.3d") }
+                Toggle(t("Keep north up","Північ угорі"),isOn:$ride.northUp)
+                Toggle(t("Zoom with speed","Масштаб за швидкістю"),isOn:$autoZoom)
+                LabeledContent(t("Perspective","Перспектива"),value:"\(Int(pitch))°")
+                Slider(value:$pitch,in:0...70,step:1)
+                Text(t("Drag two fingers up or down to tilt. Tap 2D to flatten the map or the location arrow to follow again.", "Проведіть двома пальцями вгору чи вниз для нахилу карти. Для пласкої карти натисніть 2D. Стрілка поверне стеження.")).font(.footnote).foregroundStyle(.secondary)
+            }
+            LiveSettings()
+            Section(t("Recording","Запис")) {
+                Toggle(t("Keep screen awake","Не гасити екран"),isOn:$awake).onChange(of:awake) { ride.applyPower() }
+                Toggle(t("Junction & off-route alerts","Сповіщення про вузли та відхилення"),isOn:$alerts)
+                    .onChange(of:alerts) {
+                        if alerts {
+                            Task {
+                                let granted = (try? await UNUserNotificationCenter.current().requestAuthorization(options:[.alert,.sound])) ?? false
+                                if !granted { alerts = false;permissionMessage = true }
+                            }
+                        }
+                    }
+                if permissionMessage { ActionLink(t("Allow notifications in Settings","Дозволити сповіщення"),UIApplication.openSettingsURLString) }
+                Text(t("Start ride enables GPS, including with the screen locked. Pausing stops location recording. GPS tracks are kept on this device.", "Початок поїздки вмикає GPS навіть на заблокованому екрані. Пауза зупиняє запис місця. Треки зберігаються на пристрої.")).font(.footnote).foregroundStyle(.secondary)
+            }
+            Section {
+                if ride.trip == nil {
+                NavigationLink { Rental() } label: { Label("Blue-bike · Eeklo",systemImage:"bicycle") }
+                NavigationLink { ScheduleEditor() } label: { Label(t("Ride timing","Час поїздки"),systemImage:"clock") }
+                NavigationLink { ParkGuide() } label:{ Label(t("Park maps","Карти парку"),systemImage:"tree") }
+                ShareLink(item:resource("HetLeen.gpx")) { Label(t("Share route GPX","Експорт GPX"),systemImage:"square.and.arrow.up") }
+                }
+                NavigationLink { Sources() } label:{ Label(t("Maps & photo credits","Карти та автори фото"),systemImage:"info.circle") }
+            }
+        }.navigationTitle(t("Ride settings","Налаштування"))
+    }
+}
+struct Sources: View {
+    var body: some View {
+        List {
+            Section(t("Offline map","Офлайн-карта")) {
+                Text(t("Offline maps use MapLibre and local OpenStreetMap data. This guide follows a fixed GPX. Follow the green junction signs and local closures. Use cycle.travel for separate routing.", "Офлайн-карти MapLibre на основі OpenStreetMap. Це гід за GPX. Зважайте на зелені вказівники й перекриття. Для інших маршрутів є cycle.travel."))
+                ActionLink("© OpenStreetMap contributors · ODbL","https://www.openstreetmap.org/copyright")
+                ActionLink("Geofabrik · Belgium · 30 Dec 2026","https://download.geofabrik.de/europe/belgium.html")
+                ActionLink("Routen · Het Leen GPX",Web.route)
+                ActionLink("Provincie Oost-Vlaanderen · Het Leen",Web.park)
+                ActionLink("Kabouterpad · RouteYou",Web.paths)
+                ActionLink("Blue-bike",Web.bike)
+                ActionLink("De Bosserie",Web.contact)
+            }
+            Section(t("Photos · Wikimedia Commons","Фото · Wikimedia Commons")) {
+                ForEach(Picture.all) { p in
+                    VStack(alignment:.leading,spacing:5) {
+                        HStack {
+                            Photo(key:p.id).frame(width:60,height:60).clipShape(RoundedRectangle(cornerRadius:12))
+                            VStack(alignment:.leading) {
+                                ActionLink(p.title,p.source)
+                                Text(p.author).font(.caption)
+                            }
+                        }
+                        ActionLink(p.license,p.licenseURL)
+                        Text(p.changes).font(.caption2).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }.navigationTitle(t("Sources","Джерела"))
+    }
+}

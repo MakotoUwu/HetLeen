@@ -1,0 +1,119 @@
+name: HetLeen
+options:
+  deploymentTarget:
+    iOS: '18.0'
+  developmentLanguage: en
+  createIntermediateGroups: true
+settings:
+  base:
+    LEEN_BUNDLE_ID: com.example.HetLeen
+    SWIFT_VERSION: '6.0'
+    TARGETED_DEVICE_FAMILY: '1'
+    MARKETING_VERSION: '1.2'
+    CURRENT_PROJECT_VERSION: '3'
+    CODE_SIGN_STYLE: Automatic
+    GENERATE_INFOPLIST_FILE: YES
+    SWIFT_EMIT_LOC_STRINGS: NO
+targets:
+  HetLeen:
+    type: application
+    platform: iOS
+    preBuildScripts:
+      - name: Check for the cycling route
+        basedOnDependencyAnalysis: false
+        script: |
+          if [ ! -s "$SRCROOT/HetLeen/Offline/HetLeen.gpx" ]; then
+            echo "error: Missing cycling route. From the repository root, run python3 Tools/prepare-route.py and rebuild."
+            exit 1
+          fi
+        inputFiles:
+          - $(SRCROOT)/HetLeen/Offline
+    sources:
+      - path: Shared
+      - path: Maps
+        type: folder
+        buildPhase: resources
+      - path: HetLeen
+        excludes: [Offline]
+      - path: HetLeen/Offline
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - framework: Vendor/MapLibre.xcframework
+        embed: true
+      - target: RideLive
+    info:
+      path: HetLeen/Info.plist
+      properties:
+        CFBundleDisplayName: Het Leen
+        CFBundleLocalizations: [en, uk]
+        UILaunchScreen: {}
+        UIBackgroundModes: [location]
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        NSLocationWhenInUseUsageDescription: Follow your ride, measure distance and find your parked bike. Active rides keep recording when the screen locks.
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        LSSupportsOpeningDocumentsInPlace: true
+        NSSupportsLiveActivities: true
+        CFBundleDocumentTypes:
+          - {CFBundleTypeName: Het Leen trip, CFBundleTypeRole: Viewer, LSHandlerRank: Owner, LSItemContentTypes: [app.hetleen.trip]}
+          - {CFBundleTypeName: GPX, CFBundleTypeRole: Viewer, LSHandlerRank: Alternate, LSItemContentTypes: [com.topografix.gpx]}
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: app.hetleen.trip
+            UTTypeConformsTo: [public.json]
+            UTTypeDescription: Het Leen trip
+            UTTypeTagSpecification: {public.filename-extension: [hetleen]}
+        UTImportedTypeDeclarations:
+          - UTTypeIdentifier: com.topografix.gpx
+            UTTypeConformsTo: [public.xml]
+            UTTypeDescription: GPX
+            UTTypeTagSpecification: {public.filename-extension: [gpx], public.mime-type: [application/gpx+xml]}
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(LEEN_BUNDLE_ID)
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SUPPORTS_MACCATALYST: NO
+        TARGETED_DEVICE_FAMILY: "1"
+  RideLive:
+    type: app-extension
+    platform: iOS
+    sources: [Shared, LiveActivity]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(LEEN_BUNDLE_ID).Live
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+    info:
+      path: LiveActivity/Info.plist
+      properties:
+        CFBundleDisplayName: Het Leen
+        CFBundleLocalizations: [en, uk]
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+  HetLeenTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests]
+    dependencies:
+      - target: HetLeen
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.HetLeen.tests
+  HetLeenUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: HetLeen
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.HetLeen.uitests
+schemes:
+  HetLeen:
+    build:
+      targets:
+        HetLeen: all
+    test:
+      targets:
+        - HetLeenTests
+        - HetLeenUITests
