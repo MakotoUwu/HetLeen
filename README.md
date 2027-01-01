@@ -2,7 +2,7 @@
 
 # Het Leen
 
-**[Download the iPhone app · v1.2](https://github.com/MakotoUwu/HetLeen/releases/download/v1.2/HetLeen-1.2-unsigned.ipa)** &nbsp; · &nbsp; [Install with Sideloadly](docs/releases/1.2.md) &nbsp; · &nbsp; [Release and checksum](https://github.com/MakotoUwu/HetLeen/releases/tag/v1.2)
+**[Download the iPhone app · v1.3](https://github.com/MakotoUwu/HetLeen/releases/download/v1.3/HetLeen-1.3-unsigned.ipa)** &nbsp; · &nbsp; [Install with Sideloadly](docs/releases/1.3.md) &nbsp; · &nbsp; [Release and checksum](https://github.com/MakotoUwu/HetLeen/releases/tag/v1.3)
 
 Requires iOS 18 or later. Sign the unsigned IPA with your Apple Account on a Mac or Windows PC. A free account needs a refresh every seven days. You can skip Xcode when using [Sideloadly](https://sideloadly.io/faq).
 
