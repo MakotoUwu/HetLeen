@@ -136,6 +136,7 @@ struct StopSheet: View {
                     metric(t("Left","Залишок"),km(ride.track.length-stop.meters))
                 }
                 Text(stop.notes).lineSpacing(4)
+                NearbyPlaces(point:stop.point)
                 if id == 12 {
                     Button { ride.walk() } label:{ Label(t("Open walking map","Пішохідна карта"),systemImage:"figure.walk") }
                         .buttonStyle(Primary()).accessibilityIdentifier("walkHere")

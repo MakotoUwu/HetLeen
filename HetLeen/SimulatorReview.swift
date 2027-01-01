@@ -1,0 +1,242 @@
+#if DEBUG && targetEnvironment(simulator)
+import SwiftUI
+import SwiftData
+import CoreLocation
+
+/// Runs real views and the normal location pipeline against an isolated, in-memory ride.
+@MainActor enum SimulatorReview {
+    static var sections: String {
+        let args = ProcessInfo.processInfo.arguments
+        guard let i = args.firstIndex(of:"-ReviewSections"), i+1 < args.count else { return "" }
+        return args[i+1]
+    }
+    static let directory = URL.documentsDirectory
+    static func mark(_ name:String) {
+        try? String(Date().timeIntervalSince1970).write(to:directory.appendingPathComponent("clip-"+name),atomically:true,encoding:.utf8)
+    }
+    static func sleep(_ seconds:Double) async { try? await Task.sleep(for:.seconds(seconds)) }
+    static func post(_ name:String, _ value:Int? = nil) {
+        NotificationCenter.default.post(name:Notification.Name(name),object:value)
+    }
+
+    static func run(_ ride:Ride,_ context:ModelContext) async {
+        guard !sections.isEmpty else { return }
+        let defaults = UserDefaults.standard
+        let keys = ["theme","camera","pitch","surfaces","locked","liveActivity","plan","rideSaver","voiceTurns","hapticTurns","discover"]
+        let original = keys.map { defaults.object(forKey:$0) }
+        defer { for (k,v) in zip(keys,original) { defaults.set(v,forKey:k) } }
+        defaults.set("perspective",forKey:"camera")
+        defaults.set(false,forKey:"liveActivity")
+        defaults.set(false,forKey:"locked")
+        ride.navigator.voice = false
+        ride.navigator.discover = true
+        ride.navigator.saver = false
+        ride.plan = Plan()
+        let loop = Track.loop
+        var time = Date()
+        var calendar = Calendar(identifier:.gregorian)
+        calendar.timeZone = TimeZone(identifier:"Europe/Brussels")!
+        let guideDate = calendar.startOfDay(for:Date().addingTimeInterval(86400)).addingTimeInterval(TimeInterval(ride.plan.departure*60))
+        func fix(_ p:Geo,_ heading:Double,_ speed:Double,_ interval:Double) {
+            time.addTimeInterval(interval)
+            ride.receive(CLLocation(coordinate:p.cl,altitude:10,horizontalAccuracy:3,verticalAccuracy:3,course:heading,speed:speed,timestamp:time))
+            ride.now = time
+        }
+        func start(at m:Double, walked:Bool = false) {
+            ride.start()
+            time = guideDate.addingTimeInterval(m*0.3 + (m > 10000 ? 600 : 0))
+            let p = loop.at(m)
+            fix(p,loop.bearing(m),4,1)
+            if !walked { return }
+            ride.workout.distance = m
+            ride.workout.moving = m / 4
+        }
+        func rideOn(_ from:Double, _ to:Double, frames:Int = 16, seconds:Double = 2) async {
+            for i in 1...frames {
+                let m = from+(to-from)*Double(i)/Double(frames)
+                fix(loop.at(m),loop.bearing(m),4,abs(to-from)/Double(frames)/4)
+                await sleep(seconds/Double(frames))
+            }
+        }
+        await sleep(3)
+        mark("ready")
+        while !FileManager.default.fileExists(atPath:directory.appendingPathComponent("clip-go").path) {
+            if Task.isCancelled { return }
+            await sleep(0.10)
+        }
+
+        if sections.contains("1") {
+            ride.tab = 4
+            await sleep(1)
+            mark("01-Route-builder")
+            await sleep(1.4)
+            post("builderDemo")
+            await sleep(16)
+            mark("01-end")
+        }
+        if sections.contains("2") {
+            ride.tab = 1
+            await sleep(0.8)
+            mark("02-Ride-together")
+            await sleep(1.6)
+            ride.panel = .meetup
+            await sleep(2.1)
+            post("reviewMeeting",7)
+            await sleep(2.4)
+            post("reviewMeeting")
+            await sleep(3.1)
+            ride.panel = nil
+            await sleep(1.6)
+            mark("02-end")
+            ride.strategy.clear()
+            ride.tab = 0
+        }
+        if sections.contains("3") {
+            let m = loop.stops[2].meters
+            start(at:m-117, walked:true)
+            await sleep(1.8)
+            mark("03-Navigation")
+            await rideOn(m-117,m-32,frames:12,seconds:3.4)
+            // Continue on Magermansdreef beyond the signed turn.
+            let p = Geo(51.18249,3.600973)
+            let q = Geo(51.18288,3.601905)
+            for i in 1...10 {
+                let pos = loop.at(m-32).interpolate(p,Double(i)/10)
+                fix(pos,56,4.1,2.5)
+                await sleep(0.18)
+            }
+            for i in 1...6 {
+                fix(p.interpolate(q,Double(i)/6),56,4.1,3.5)
+                await sleep(0.2)
+            }
+            await sleep(1.2)
+            if let back = ride.navigator.rejoin { ride.frame(back.at(back.length/2)) }
+            else { mark("no-rejoin") }
+            await sleep(3.4)
+            ride.follow = true; ride.resetMap = UUID()
+            fix(loop.at(m+90),loop.bearing(m+90),4.2,52)
+            await rideOn(m+90,m+126,frames:6,seconds:2.1)
+            mark("03-end")
+            ride.finish(context:context,save:false)
+        }
+        if sections.contains("9") {
+            do {
+                let example = try await Task.detached {
+                    let graph = try BuilderGraph.load("Eeklo")
+                    let begin = try graph.snap(Geo(51.1880772,3.5781889),mode:.bike)
+                    let end = try graph.snap(Geo(51.1878432,3.5758936),mode:.bike)
+                    let path = try graph.route(from:begin,to:end,mode:.bike,preference:.direct)
+                    return try Trip(title:"Zonnebloemstraat",track:Track(points:path))
+                }.value
+                ride.selectTrip(example)
+                ride.start()
+                time = guideDate
+                let route = example.track
+                fix(route.at(26),route.bearing(26),4,6)
+                await sleep(2.2)
+                if ride.navigator.surfaceNote == nil { mark("missing-surface") }
+                mark("09-Surface")
+                for m in stride(from:32.0,through:98,by:5) {
+                    fix(route.at(m),route.bearing(m),4,1.25)
+                    await sleep(0.30)
+                }
+                await sleep(0.65)
+                mark("09-end")
+                ride.finish(context:context,save:false)
+                ride.selectTrip(nil)
+            } catch { mark("failed-surface") }
+        }
+        if sections.contains("4") {
+            let m = loop.stops[7].meters
+            start(at:m-445,walked:true)
+            await sleep(1.4)
+            mark("04-Discover")
+            await rideOn(m-445,m-348,frames:14,seconds:3.7)
+            await sleep(1.2)
+            ride.panel = .checkpoint(7)
+            await sleep(4.1)
+            ride.panel = nil
+            await sleep(1.1)
+            withAnimation(.snappy) { _ = ride.navigator.dismissed.insert(7) }
+            await sleep(1.3)
+            mark("04-end")
+            ride.finish(context:context,save:false)
+        }
+        if sections.contains("5"), let trail = ParkData.walk {
+            let m = loop.stops[12].meters
+            start(at:m-49,walked:true)
+            await sleep(1.5)
+            mark("05-Park-and-explore")
+            await rideOn(m-49,m,frames:7,seconds:1.7)
+            await sleep(0.75)
+            ride.parkAndExplore()
+            await sleep(2.1)
+            for i in 1...25 {
+                let d = Double(i)*12
+                fix(trail.at(d),trail.bearing(d),1.5,8)
+                await sleep(0.15)
+            }
+            await sleep(0.65)
+            ride.retrace()
+            await sleep(1.8)
+            for i in (0...24).reversed() {
+                let d = Double(i)*12
+                fix(trail.at(d),(trail.bearing(d)+180).truncatingRemainder(dividingBy:360),1.5,8)
+                await sleep(0.16)
+            }
+            await sleep(1.8)
+            if !ride.nearBike { mark("far") }
+            ride.resumeCycling()
+            await rideOn(m,m+58,frames:8,seconds:2.4)
+            mark("05-end")
+            ride.finish(context:context,save:false)
+        }
+        if sections.contains("6") {
+            ride.tab = 1
+            await sleep(0.9)
+            mark("06-Day-plan")
+            await sleep(1.5)
+            ride.panel = .plan
+            await sleep(1.8)
+            for _ in 0..<5 { ride.plan.walk += 5; await sleep(0.32) }
+            await sleep(1.1)
+            ride.panel = nil
+            await sleep(3.5)
+            withAnimation(.snappy) { ride.strategy.adjust(ride) }
+            await sleep(3)
+            mark("06-end")
+            ride.plan = Plan()
+            ride.strategy.clear()
+            ride.tab = 0
+        }
+        if sections.contains("7") {
+            start(at:6040,walked:true)
+            await sleep(1.6)
+            mark("07-Battery")
+            await rideOn(6040,6080,frames:7,seconds:1.7)
+            ride.panel = .guidanceOptions
+            await sleep(1.6)
+            withAnimation { ride.navigator.voice = true }
+            await sleep(1.45)
+            withAnimation { ride.navigator.saver = true }
+            await sleep(3)
+            ride.panel = nil
+            await sleep(0.75)
+            await rideOn(6080,6150,frames:12,seconds:3.3)
+            mark("07-end")
+            ride.navigator.saver = false
+            ride.navigator.voice = false
+            ride.finish(context:context,save:false)
+        }
+        if sections.contains("8") {
+            ride.tab = 3
+            await sleep(0.75)
+            mark("08-Memories")
+            post("memoryDemo")
+            await sleep(12.2)
+            mark("08-end")
+        }
+        mark("done")
+    }
+}
+#endif

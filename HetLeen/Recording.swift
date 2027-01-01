@@ -18,6 +18,7 @@ struct Workout: Codable, Sendable, Equatable {
     var distance = 0.0, moving = 0.0, gain = 0.0, progress = 0.0
     var arrived: [Int:Date] = [:]
     var parking: Geo?
+    var walks: WalkLog?
     var referenceAltitude: Double?
     var previous: Sample?
     var average: Double { moving > 0 ? distance * 3.6 / moving : 0 }
@@ -55,7 +56,12 @@ struct Workout: Codable, Sendable, Equatable {
         samples.append(sample)
     }
     func gpx(title: String = "Het Leen") -> Data {
-        var xml = GPX.header + "<trk><name>\(GPX.escape(title))</name><trkseg>"
+        Self.gpx(samples, title: title)
+    }
+    static func gpx(_ samples: [Sample], title: String, walking: Bool = false) -> Data {
+        var xml = GPX.header + "<trk><name>\(GPX.escape(title))</name>"
+        if walking { xml += "<type>walking</type>" }
+        xml += "<trkseg>"
         let iso = ISO8601DateFormatter()
         for (i,s) in samples.enumerated() {
             if i > 0 && s.newSegment { xml += "</trkseg><trkseg>" }
@@ -74,6 +80,8 @@ struct Workout: Codable, Sendable, Equatable {
     var moving: Double
     var gain: Double
     @Attribute(.externalStorage) var recording: Data
+    @Attribute(.externalStorage) var walkGPX: Data?
+    var walkingDistance: Double?
     var title: String?
     init(_ ride: Workout, end: Date, title: String? = nil) {
         self.title = title
@@ -83,6 +91,10 @@ struct Workout: Codable, Sendable, Equatable {
         moving = ride.moving
         gain = ride.gain
         recording = ride.gpx(title: title ?? "Het Leen")
+        if let walks = ride.walks, walks.total > 0 {
+            walkingDistance = walks.total
+            walkGPX = Workout.gpx(walks.samples, title: (title ?? "Het Leen") + t(" · Walks"," · Прогулянки"), walking: true)
+        }
     }
     func export() throws -> URL {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("Ride-\(Int(date.timeIntervalSince1970)).gpx")
@@ -93,7 +105,7 @@ struct Workout: Codable, Sendable, Equatable {
 
 enum Panel: Identifiable, Equatable {
     case checkpoint(Int), settings, park, plan, lunch, rental, detail, sources, gps
-    case landmark(ParkLandmark), tripStop(Int), parking, maps
+    case landmark(ParkLandmark), tripStop(Int), parking, maps, meetup, guidanceOptions
     var id: String { String(describing: self) }
 }
 
@@ -111,6 +123,7 @@ private struct RideDraft: Codable, Sendable, Equatable {
     var signature: RideDraft {
         var value = self
         value.workout.samples = Array(workout.samples.suffix(1))
+        if let walks = workout.walks { value.workout.walks?.samples = Array(walks.samples.suffix(1)) }
         return value
     }
 
@@ -135,6 +148,8 @@ private final class DraftWriter: Sendable {
 
 @Observable @MainActor final class Ride: NSObject, @preconcurrency CLLocationManagerDelegate {
     enum Mode { case idle, preview, live, paused, walking }
+    let navigator = Navigator()
+    let strategy = RideStrategy()
     var mode = Mode.idle
     var active: Bool { mode != .idle }
     var previewing: Bool { mode == .preview }
@@ -163,7 +178,7 @@ private final class DraftWriter: Sendable {
     }
     var track: Track { trip?.track ?? .loop }
     var walkTrack: Track? {
-        guard let trip else { return ParkData.walk }
+        guard let trip else { return walkStopID == 12 ? ParkData.walk : nil }
         guard let id = walkStopID, trip.stops.indices.contains(id) else { return nil }
         return trip.stops[id].walk
     }
@@ -242,7 +257,10 @@ private final class DraftWriter: Sendable {
         let breaks = track.stops.prefix(stop.id).reduce(0) { total, checkpoint in
             if checkpoint.meters < progress - 45 { return total }
             if checkpoint.id != at && workout.arrived[checkpoint.id] != nil { return total }
-            return total + max(0, stopMinutes(checkpoint.id) - (checkpoint.id == at ? elapsedMinutes : 0))
+            let unspent = max(0, stopMinutes(checkpoint.id) - (checkpoint.id == at ? elapsedMinutes : 0))
+            // When walking first, a late walk hasn't spent the planned lunch.
+            if checkpoint.id == 12 && lunchPendingDuringWalk { return total + max(plan.lunch,unspent) }
+            return total + unspent
         }
         return minute(now) + plan.rideMinutes(stop.meters - progress, speed: etaSpeed) + breaks
     }
@@ -305,6 +323,7 @@ private final class DraftWriter: Sendable {
                 visited.formUnion(workout.arrived.keys)
             }
             workout.gap()
+            workout.walks?.gap()
             mode = .paused
             restoring = true
         } catch {
@@ -376,6 +395,8 @@ private final class DraftWriter: Sendable {
             message = t("Could not save the selected trip.", "Не вдалося зберегти вибрану поїздку.")
             return
         }
+        strategy.clear()
+        navigator.reset()
         let switching = trip?.id != value?.id
         if let old = trip, let value, old.id == value.id {
             // Editor operations can move a stop to a different position.
@@ -535,6 +556,16 @@ private final class DraftWriter: Sendable {
         }
     }
 
+    // Explicitly parking here is independent of any walks attached to the plan.
+    func parkAndExplore() {
+        guard mode == .live || mode == .paused else { return }
+        if restoredWalking { resume(); return }
+        let hasFix = canSaveBike
+        if hasFix { workout.parking = position }
+        openWalk(at: nil)
+        if !hasFix && panel == nil { panel = .parking }
+    }
+
     func walk(stopID: Int) {
         guard track.stops.indices.contains(stopID) else { return }
         openWalk(at: stopID)
@@ -546,11 +577,12 @@ private final class DraftWriter: Sendable {
         walkMap = true
         walkStopID = stopID
         if mode == .live || mode == .paused {
-            let nearWalk = stopID.map { id in
-                position.map { $0.meters(to: track.stops[id].point) < 240 } ?? false
-            } ?? true
-            if !restoredWalking && bike == nil && canSaveBike && nearWalk {
+            if !restoredWalking && bike == nil && canSaveBike {
                 workout.parking = position
+            }
+            if workout.walks == nil { workout.walks = WalkLog() }
+            if !restoredWalking || workout.walks?.start == nil {
+                workout.walks?.begin(at: canSaveBike ? position : nil, time: lastFix)
             }
             mode = .walking
             restoring = false
@@ -564,7 +596,13 @@ private final class DraftWriter: Sendable {
             locate()
         }
         if previewing { playing = false }
-        if walkTrack == nil {
+        if retracing {
+            overview()
+        } else if mode == .walking && walkTrack == nil && canSaveBike {
+            focusPoint = nil
+            follow = true
+            resetMap = UUID()
+        } else if walkTrack == nil {
             let here = canSaveBike ? position : nil
             let center = mode == .walking ? (bike ?? here ?? walkPoint) : walkPoint
             frame(center ?? track.at(progress))
@@ -582,6 +620,7 @@ private final class DraftWriter: Sendable {
         walkMap = false
         speed = 0
         workout.gap()
+        workout.walks?.gap()
         gps.stopUpdatingLocation()
         gps.allowsBackgroundLocationUpdates = false
         isLocating = false
@@ -605,6 +644,7 @@ private final class DraftWriter: Sendable {
         // The pin has served its purpose. A later walking leg gets its own.
         if mode == .walking || restoredWalking {
             workout.parking = nil
+            workout.walks?.end()
             if !simulated { UserDefaults.standard.removeObject(forKey: parkingKey) }
         }
         mode = .live
@@ -645,6 +685,8 @@ private final class DraftWriter: Sendable {
             if save { tab = 3 }
         }
         mode = .idle
+        strategy.clear()
+        navigator.reset()
         restoring = false
         restoredWalking = false
         walkStopID = nil
@@ -658,6 +700,7 @@ private final class DraftWriter: Sendable {
         applyPower()
     }
     func applyPower() {
+        navigator.applyPower(gps, self)
         UIApplication.shared.isIdleTimerDisabled = mode == .live && UserDefaults.standard.bool(forKey: "awake")
     }
     private var snapshot: RideDraft {
@@ -736,7 +779,18 @@ private final class DraftWriter: Sendable {
             let delta = (fix.course-heading+540).truncatingRemainder(dividingBy:360)-180
             heading = (heading + delta * (workout.samples.isEmpty ? 1 : 0.52) + 360).truncatingRemainder(dividingBy:360)
         }
+        if mode == .walking {
+            if workout.walks?.record(point, at: date, accuracy: accuracy, speed: fix.speed) == true {
+                persistInBackground()
+            }
+            return
+        }
         guard mode == .live else { return }
+        let wasStopped = autoStopped
+        defer {
+            if wasStopped != autoStopped { navigator.applyPower(gps, self) }
+            navigator.update(self)
+        }
         speed = max(0,fix.speed*3.6)
         if fix.speed >= 0 && fix.speed < 0.7 {
             stillSince = stillSince ?? date

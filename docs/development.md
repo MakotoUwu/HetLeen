@@ -33,7 +33,7 @@ Use the test report in Xcode to view the screenshots. If you change targets or b
 
 After the two setup commands above, run `Tools/build-ipa.sh` on a Mac with Xcode. The script builds the app and Live Activity for an iPhone, removes local source paths from compiler output and checks the package. It saves the unsigned IPA and a SHA-256 checksum in `build/`. Signing happens on the recipient’s computer. Keep provisioning profiles, credentials and personal routes outside the project.
 
-[Version 1.2](https://github.com/MakotoUwu/HetLeen/releases/tag/v1.2) uses the [release workflow](../.github/workflows/ipa.yml) and [installation notes](releases/1.2.md). It packages the verified loop, offline maps and photos. The checksum beside the release applies to that exact build. A separate local build may have a different checksum.
+The [release workflow](../.github/workflows/ipa.yml) packages the verified loop, offline maps, routing graphs, guide index and photos. See the [1.3 installation notes](releases/1.3.md). The checksum beside the release applies to that exact build. A separate local build may have a different checksum.
 
 ## Why the GPX is checked
 
@@ -41,7 +41,19 @@ The named photo stops, guide text and estimated arrival times all refer to a spe
 
 The preparation script rotates the closed track to start at 98, checks the 112 track points and the ordered stops, and compares a fingerprint of the coordinates, heights and junctions. A failed check leaves the previous local file untouched. If Routen revises the route, compare its new geometry with the walking connection and the photo stops before changing the expected fingerprint or tests.
 
-The main MapLibre view renders local PMTiles and glyphs. The editor and parking picker use MapKit. See [sources](../SOURCES.md) for the data and photo licenses. The [map build notes](../Maps/README.md) explain how to regenerate the regions and run `Tools/test-maps.py` separately from Xcode.
+## Offline routing and guide data
+
+The riding map and route builder use MapLibre with local PMTiles and glyphs. The stop editor and parking picker use MapKit. Map tiles provide the visual layer. The builder and off-route guidance need a separate graph of connected paths for each region. Importing tiles alone does not extend routing coverage.
+
+The repository includes the generated files. To refresh them, use the [map build environment](../Maps/README.md) and the same OpenStreetMap snapshot for all three areas. Prepare the cycling GPX first. Point `extracts` at a directory containing `Eeklo.osm.pbf`, `Gent.osm.pbf` and `Mechelen.osm.pbf`. Use the buffered `complete_ways` extracts described in [build-maps.py](../Tools/build-maps.py). That script normally deletes its temporary extracts on exit.
+
+```sh
+extracts=/path/to/regional/extracts
+python3 Tools/build-routing.py "$extracts"
+python3 Tools/build-cues.py "$extracts"
+```
+
+The first command writes `HetLeen/Offline/Builder*.bin` with separate cycling and walking access. It also accepts a Belgium PBF directly. The second writes `GuideIndex.json` with nearby places in all three regions and approximate street names and surface tags along the included loop. Recheck the [credits](../SOURCES.md) and snapshot date whenever the source data changes.
 
 ## Test the handoff
 
@@ -53,4 +65,12 @@ The bike computer and the map have separate state. Opening a photo or inspecting
 4. Import a multi-segment GPX. Attach a walk and photo to a stop, save and reopen the plan, then check for gaps between track segments. Export the plan and open it as a separate copy.
 5. On a device, try an active ride with the Live Activity enabled and the screen locked. Check GPS recovery, the parking pin and the behaviour after reopening an interrupted ride. Repeat with mobile data disabled and test permission denial separately.
 
-The simulator can test state transitions and injected positions. It cannot establish GPS reception in the forest or battery life on a real outing. Keep personal tracks and location logs out of public issues and pull requests.
+## Check the new ride features
+
+1. Build a ride with a walking loop. Move a cycling pin, undo the change, then export and reimport the mixed GPX. Check that the walk starts and ends at the chosen bike stop.
+2. Create a **Ride together** invitation. Scan the QR code for the pin and compare it with the shared text, which includes the time. Change the plan and confirm an already created invitation keeps its original time.
+3. On Het Leen, extend a walk until the return estimate passes the target. Apply a proposed change and undo it. Check that completed stops and the walk keep their original durations.
+4. During a ride, use **Park & Explore** away from a planned stop. Walk, retrace your steps and resume. Replay the saved ride and check both totals. Open an older ride that has no walking trace too.
+5. On a physical iPhone, compare **Low power** on and off along the same route. Check spoken turns, vibration patterns, photo cards, off-route guidance, locked-screen recording and battery use. Confirm **Skip** leaves the stop in the plan.
+
+Simulator tests exercise injected positions and state changes. GPS reception in the forest, haptics, background behaviour and battery life need a physical device. Keep personal tracks and location logs out of public issues and pull requests.

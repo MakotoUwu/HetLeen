@@ -28,14 +28,16 @@ for key in ["CFBundleShortVersionString", "CFBundleVersion"]:
     if extension[key] != main[key]:
         raise ValueError(f"Widget and app disagree on {key}")
 for file in [framework / "MapLibre",app / "Offline/HetLeen.gpx",app / "Offline/Eeklo.pmtiles",
-             app / "Offline/Walk.gpx",app / "Maps/Gent.pmtiles",app / "Maps/Mechelen.pmtiles"]:
+             app / "Offline/Walk.gpx",app / "Maps/Gent.pmtiles",app / "Maps/Mechelen.pmtiles",
+             app / "Offline/GuideIndex.json", app / "Offline/BuilderEeklo.bin",
+             app / "Offline/BuilderGent.bin", app / "Offline/BuilderMechelen.bin"]:
     if not file.stat().st_size:
         raise ValueError(f"Empty resource at {file}")
 
 # Fail before creating an archive if the build includes local paths or capture code.
 for binary in [app / main["CFBundleExecutable"], widget / extension["CFBundleExecutable"]]:
     data = binary.read_bytes()
-    if any(marker in data for marker in [b"/Users/", b"-FeatureReel"]):
+    if any(marker in data for marker in [b"/Users/", b"-FeatureReel", b"-ReviewSections", b"SimulatorReview"]):
         raise ValueError(f"Rebuild {binary.name} with Tools/build-ipa.sh to remove local paths and demo flags.")
 
 with ZipFile(args.ipa, "w", ZIP_DEFLATED, compresslevel=5) as archive:

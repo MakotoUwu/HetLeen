@@ -2,7 +2,26 @@
 
 [Het Leen](../../README.md) · [Українською](../uk.md) · [Map data and photo credits](../../SOURCES.md)
 
-These seven short videos show Het Leen 1.2 on an iPhone simulator. Start with **Free walk** to see how the bike computer pauses while you explore and resumes at the same distance.
+## New in 1.3
+
+Start with **Park & Explore** to see what happens to the bike computer while you walk. The clips use simulated GPS and example trips. All videos are silent.
+
+| [Build a route](1.3/01-Route-builder.mp4) | [Park & Explore](1.3/05-Park-and-explore.mp4) | [Replay a ride](1.3/08-Memories.mp4) |
+| :---: | :---: | :---: |
+| [![Cycling loop with a shorter walk](1.3/01-Route-builder.jpg)](1.3/01-Route-builder.mp4) | [![Walk with a bike pin and retrace control](1.3/05-Park-and-explore.jpg)](1.3/05-Park-and-explore.mp4) | [![Cycling and walking in a saved ride](1.3/08-Memories.jpg)](1.3/08-Memories.mp4) |
+
+| Video | Length | What to look for |
+| --- | ---: | --- |
+| [Route builder](1.3/01-Route-builder.mp4) | 13 s | Place cycling stops, attach a walk and close the bike loop on the offline map. |
+| [Ride together](1.3/02-Ride-together.mp4) | 14 s | Choose Beirtjesbrug and share a meeting pin. The invitation includes the time, and the QR code opens the location. |
+| [Navigation](1.3/03-Navigation.mp4) | 19 s | Follow a turn and find a way back. A second route in Eeklo shows a gravel warning. |
+| [Photo stops](1.3/04-Discover.mp4) | 13 s | Open the bridge photo and nearby places as you approach, or skip the card for this ride. |
+| [Park & Explore](1.3/05-Park-and-explore.mp4) | 19 s | Leave the bike at 21.7 km. Walk 600 m and retrace your steps, then pick up the ride at the same distance. |
+| [Day plan](1.3/06-Day-plan.mp4) | 11 s | Add 25 minutes to the walk and preview a shorter break to get back on time. |
+| [Low power](1.3/07-Battery.mp4) | 11 s | See which settings change on the bike. The walk keeps its usual GPS detail. Battery savings haven’t been measured. |
+| [Ride replay](1.3/08-Memories.mp4) | 8 s | Replay the recording with photo stops and preview a card showing both activities. |
+
+## From 1.2
 
 | [My routes](01-My-routes.mp4) | [Free walk](03-Free-walk.mp4) | [Two-finger tilt](06-Map-tilt.mp4) |
 | :---: | :---: | :---: |
@@ -25,6 +44,6 @@ These seven short videos show Het Leen 1.2 on an iPhone simulator. Start with **
 | [Cycle highways](05-Cycle-highways.mp4) | 11 s | Follow the blue F1 through Mechelen in daylight and at night. |
 | [Two-finger tilt](06-Map-tilt.mp4) | 12 s | Drag up on an open part of the map, then down to return to the overhead view. |
 
-Open a video and choose **Download raw file** if GitHub shows the file page. After cloning the project, open [index.html](index.html) locally for a player with all seven clips. The player works offline.
+Open a video and choose **Download raw file** if GitHub shows the file page. After cloning the project, open [index.html](index.html) locally for a player with all fifteen clips. The player works offline.
 
 The demos use sample routes and scripted interactions. The tilt clip shows two simulated fingers dragging the map in the standard app build. All videos are silent.

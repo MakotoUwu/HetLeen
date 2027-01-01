@@ -10,6 +10,7 @@ struct TripPlanView: View {
                 ScrollView {
                     LazyVStack(alignment:.leading, spacing:16) {
                         summary(trip)
+                        MeetupButton()
                         if !ride.active {
                             Button { editing = trip } label: {
                                 Label(t("Edit route and stops","Змінити маршрут і зупинки"),systemImage:"slider.horizontal.3")
@@ -116,6 +117,7 @@ struct TripStopView: View {
                     Button { ride.showOnMap(point.point) } label: {
                         Label(t("Show on map","На карті"),systemImage:"map.fill")
                     }.buttonStyle(Primary(secondary:true)).accessibilityIdentifier("tripStopMap")
+                    NearbyPlaces(point:point.point)
                     actions(stop, point)
                 }.padding(.horizontal,20).padding(.bottom,32)
             }

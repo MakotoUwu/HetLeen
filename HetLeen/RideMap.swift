@@ -16,7 +16,10 @@ struct RideMap: View {
     @AppStorage("packVersion") var version = 0
     @State private var zoom = 0
     @State private var browsingTilt = false
-    var mode: ViewMode { ride.follow ? viewMode : browsingTilt ? .perspective : .centered }
+    var mode: ViewMode {
+        if ride.follow && !ride.walkMap { return viewMode }
+        return browsingTilt ? .perspective : .centered
+    }
     var angled: Bool { mode == .perspective }
     var body: some View {
         GeometryReader { reader in
@@ -27,18 +30,19 @@ struct RideMap: View {
                     mode:mode, pitch:pitch,autoZoom:autoZoom,locked:locked,zoom:zoom,reset:ride.resetMap,
                     walking:ride.walkMap,progress:ride.progress,position:ride.actualPosition,heading:ride.direction,
                     northUp:ride.northUp,following:ride.follow,parking:ride.bike,visited:ride.visited,tripID:ride.trip?.id,
+                    trailVersion:ride.trailVersion,saver:ride.navigator.saver,rejoinRevision:ride.navigator.rejoinRevision,
                     onPitch:{ angle in
                         guard !locked else { return }
                         // Flattening keeps the last useful angle for the 3D button.
                         let tilted = angle >= 1
                         if tilted { pitch = angle }
                         browsingTilt = tilted
-                        if ride.follow { viewMode = tilted ? .perspective : .ahead }
+                        if ride.follow && !ride.walkMap { viewMode = tilted ? .perspective : .ahead }
                     })
                 controls(top:max(topInset,reader.safeAreaInsets.top))
             }.frame(width:reader.size.width,height:reader.size.height).clipped()
              .onChange(of:ride.follow) { wasFollowing, isFollowing in
-                 if wasFollowing && !isFollowing && ride.focusPoint == nil { browsingTilt = viewMode == .perspective }
+                 if wasFollowing && !isFollowing && !ride.walkMap && ride.focusPoint == nil { browsingTilt = viewMode == .perspective }
              }
              .onChange(of:ride.resetMap) { browsingTilt = false }
         }
@@ -74,7 +78,7 @@ struct RideMap: View {
                     Spacer()
                 }
                 Button {
-                    if ride.follow { viewMode = angled ? .ahead : .perspective }
+                    if ride.follow && !ride.walkMap { viewMode = angled ? .ahead : .perspective }
                     else { browsingTilt.toggle() }
                 } label: {
                     Text(angled ? "2D" : "3D").font(.system(size:16,weight:.heavy,design:.rounded))
@@ -83,17 +87,7 @@ struct RideMap: View {
                         .shadow(color:.black.opacity(0.15),radius:6,y:2)
                 }.buttonStyle(.plain).accessibilityIdentifier("perspective")
             }
-            if ride.active && !ride.walkMap && ride.insideArea && !ride.offRoute &&
-                ride.accessDistance == nil && ride.next.id > 0,
-                let bend = ride.track.nextBend(after:ride.progress) {
-                HStack {
-                    Label(t("Bend in ","Поворот за ")+distanceText(bend.meters),systemImage:bend.right ? "arrow.turn.up.right" : "arrow.turn.up.left")
-                        .font(.subheadline.bold()).foregroundStyle(.primary)
-                        .padding(.horizontal,14).padding(.vertical,10)
-                        .background(.regularMaterial,in:.capsule)
-                    Spacer()
-                }
-            }
+            NavigationAccessory()
             Spacer(minLength:2)
             HStack(alignment:.bottom) {
                 VStack(alignment:.leading,spacing:10) {
@@ -119,7 +113,17 @@ struct RideMap: View {
                 }
                 Spacer()
                 VStack(alignment:.trailing, spacing:10) {
-                    if ride.active && !ride.walkMap {
+                    if ride.active && !ride.walkMap && !ride.previewing {
+                        Button { ride.parkAndExplore() } label: {
+                            Label(ride.restoredWalking ? t("Continue walk","Далі пішки") : t("Park & Explore","Зупинка й прогулянка"),systemImage:"figure.walk")
+                                .labelStyle(TightLabel())
+                                .font(.system(.subheadline,design:.rounded,weight:.bold))
+                                .lineLimit(1).minimumScaleFactor(0.75)
+                                .foregroundStyle(.white).padding(.horizontal,16).frame(minHeight:46)
+                                .background(Color.pine,in:.capsule)
+                                .shadow(color:.black.opacity(0.17),radius:6,y:2)
+                        }.buttonStyle(.plain).accessibilityIdentifier("quickWalk")
+                    } else if ride.previewing && !ride.walkMap {
                         button("figure.walk",t("Switch to walking","Перейти до прогулянки")) { ride.walk() }.accessibilityIdentifier("quickWalk")
                     } else if !ride.active && !ride.walkMap {
                         button("folder",t("My routes","Мої маршрути")) { ride.tab = 4 }.accessibilityIdentifier("trips")

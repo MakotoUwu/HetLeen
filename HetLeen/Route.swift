@@ -481,7 +481,7 @@ final class GPX: NSObject, XMLParserDelegate {
     }
 }
 
-struct Plan: Codable {
+struct Plan: Codable, Equatable {
     var departure = 675
     var returnBy = 960
     var pace = 12

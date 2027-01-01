@@ -20,11 +20,15 @@ struct VectorMap: UIViewRepresentable {
     var parking: Geo?
     var visited: Set<Int>
     var tripID: UUID?
+    var trailVersion = 0
+    var saver = false
+    var rejoinRevision = 0
     var onPitch: (Double) -> Void
     // A tick on the dashboard can invalidate the surrounding view without
     // changing a single map input. Keep these ticks away from the renderer.
     func hasSameScene(as other:VectorMap) -> Bool {
         ride === other.ride && reset == other.reset && tripID == other.tripID &&
+        trailVersion == other.trailVersion && saver == other.saver && rejoinRevision == other.rejoinRevision &&
         walking == other.walking && style == other.style && zoom == other.zoom &&
         following == other.following && position == other.position && progress == other.progress &&
         heading == other.heading && pitch == other.pitch && mode == other.mode &&
@@ -68,6 +72,8 @@ struct VectorMap: UIViewRepresentable {
         map.delegate = self
         map.automaticallyAdjustsContentInset = false
         map.maximumPitch = 70
+        map.preferredFramesPerSecond = state.saver && !state.walking ? .lowPower : .default
+        map.prefetchesTiles = !state.saver || state.walking
         map.maximumZoomLevel = 20
         map.minimumZoomLevel = 1
         map.logoView.isHidden = true
@@ -133,6 +139,10 @@ struct VectorMap: UIViewRepresentable {
         let old = config
         config = next
         guard !next.hasSameScene(as:old) else { return }
+        if next.saver != old.saver || old.walking != next.walking {
+            map.preferredFramesPerSecond = next.saver && !next.walking ? .lowPower : .default
+            map.prefetchesTiles = !next.saver || next.walking
+        }
         if map.isPitchEnabled == next.locked { map.isPitchEnabled = !next.locked }
         if map.isScrollEnabled == next.locked { map.isScrollEnabled = !next.locked }
         if map.isZoomEnabled == next.locked { map.isZoomEnabled = !next.locked }
@@ -147,6 +157,9 @@ struct VectorMap: UIViewRepresentable {
         if changed {
             framed = false; manualZoom = nil
             if ready, let style = map.style { drawTrack(style) }
+        }
+        if !changed && (next.trailVersion != old.trailVersion || next.rejoinRevision != old.rejoinRevision), ready, let style = map.style {
+            refreshDetours(style)
         }
         if old.zoom != next.zoom {
             manualZoom = min(20,max(1,map.zoomLevel + 0.82*Double(next.zoom-old.zoom)))
@@ -204,7 +217,8 @@ struct VectorMap: UIViewRepresentable {
             let initial = !framed || lastPosition == nil
             let angle = config.northUp || config.walking ? 0 : config.heading
             guard initial || pos != lastPosition || abs(map.direction-angle)>1 else { return }
-            let z = manualZoom ?? (config.walking ? 17.1 : config.autoZoom ? max(14.15,16.55-ride.currentSpeed*0.054) : 15.7)
+            let turnZoom = ride.turnCue.map { min(0.82,(125-$0.distance)*0.01) } ?? 0
+            let z = manualZoom ?? (config.walking ? 17.1 : config.autoZoom ? max(14.15,16.55-ride.currentSpeed*0.054) + turnZoom : 15.7)
             let tilt = config.mode == .perspective ? config.pitch : 0
             let pad = config.mode == .centered ? 0 : bounds.height * 0.33
             let altitude = MLNAltitudeForZoomLevel(z,tilt,pos.lat,map.bounds.size)
@@ -216,7 +230,9 @@ struct VectorMap: UIViewRepresentable {
         } else if !framed {
             framed = true; lastPosition = nil
             let camera: MLNMapCamera
-            let freeWalkCenter:Geo? = config.walking && ride.walkTrack == nil
+            let log = config.walking && ride.focusPoint == nil ? ride.walkSegments.flatMap { $0 } : []
+            let fitTrail = log.count > 1 && (ride.retracing || ride.walkTrack == nil)
+            let freeWalkCenter:Geo? = config.walking && ride.walkTrack == nil && !fitTrail
                 ? ride.bike ?? ride.walkPoint ?? config.position ?? ride.track.at(ride.progress) : nil
             if let point = ride.focusPoint ?? freeWalkCenter {
                 showArea(point)
@@ -224,10 +240,11 @@ struct VectorMap: UIViewRepresentable {
                 camera = MLNMapCamera(lookingAtCenter:point.cl,altitude:alt,pitch:0,heading:0)
             } else {
                 var points = track.points
-                if config.walking, ride.trip == nil { points.append(contentsOf:ParkData.pois.map(\.point)) }
+                if fitTrail { points = log + [ride.bike,config.position].compactMap { $0 } }
+                else if config.walking, ride.trip == nil { points.append(contentsOf:ParkData.pois.map(\.point)) }
                 let lat = points.map(\.lat), lon = points.map(\.lon)
                 let area = MLNCoordinateBounds(sw:Geo(lat.min()!,lon.min()!).cl,ne:Geo(lat.max()!,lon.max()!).cl)
-                let v = min(130,bounds.height*0.24), h = min(50,bounds.width*0.14)
+                let v = min(130,bounds.height*0.24), h = fitTrail ? min(86,bounds.width*0.22) : min(50,bounds.width*0.14)
                 showArea(Geo((area.sw.latitude+area.ne.latitude)/2,(area.sw.longitude+area.ne.longitude)/2))
                 camera = map.cameraThatFitsCoordinateBounds(area,edgePadding:.init(top:v,left:h,bottom:v*0.80,right:h))
                 camera.heading = 0
@@ -244,11 +261,23 @@ struct VectorMap: UIViewRepresentable {
         }
         return MLNMultiPolyline(polylines:lines)
     }
+    private func refreshDetours(_ style:MLNStyle) {
+        let walking = config.walking
+        let legs = walking ? ride.walkSegments : ride.navigator.rejoin?.segments ?? []
+        let returning = walking && ride.retracing ? ride.returnSegments : []
+        let shapes = [legs, returning]
+        for (i, key) in ["breadcrumb", "return"].enumerated() {
+            guard let source = style.source(withIdentifier:key) as? MLNShapeSource else { continue }
+            let lines = shapes[i].filter { $0.count >= 2 }
+            source.shape = lines.isEmpty ? nil : shape(lines)
+        }
+    }
+
     private func drawTrack(_ style:MLNStyle) {
-        for name in ["done","active","rim","approach","walk-overlay"] {
+        for name in ["done","active","rim","approach","walk-overlay","trail-rim","trail","back"] {
             if let layer = style.layer(withIdentifier:name) { style.removeLayer(layer) }
         }
-        for name in ["guide","progress","rental","side-tracks"] {
+        for name in ["guide","progress","rental","side-tracks","breadcrumb","return"] {
             if let source = style.source(withIdentifier:name) { style.removeSource(source) }
         }
         func line(_ name:String,_ source:MLNShapeSource,_ color:UIColor,_ width:Double,_ dash:Bool = false) {
@@ -290,6 +319,14 @@ struct VectorMap: UIViewRepresentable {
             line("done",p,UIColor(Color(hex:0x87A2A0)),6.6)
             updateProgress()
         }
+        let crumbs = MLNShapeSource(identifier:"breadcrumb",shape:nil,options:nil)
+        let back = MLNShapeSource(identifier:"return",shape:nil,options:nil)
+        style.addSource(crumbs)
+        style.addSource(back)
+        line("trail-rim",crumbs,night ? .black : .white,10)
+        line("trail",crumbs,config.walking ? UIColor(Color.violet) : UIColor(Color(hex:0xD7511A)),6.5)
+        line("back",back,.white,3,true)
+        refreshDetours(style)
     }
     private func updateProgress() {
         let meters = config.progress
@@ -342,7 +379,7 @@ struct VectorMap: UIViewRepresentable {
             if ride.trip != nil, let point = ride.walkPoint, let id = ride.walkStopID {
                 pin(point,ride.track.stops[id].title,"walkPin",.tripStop(id),size:36,color:UIColor(Color.violet),image:UIImage(systemName:"figure.walk"))
             }
-            if ride.trip == nil {
+            if ride.trip == nil, ride.walkStopID != nil {
                 for p in ParkData.pois { pin(p.point,p.name,p.name,p.kind,color:UIColor(p.color),image:UIImage(systemName:p.icon)) }
             }
         } else {

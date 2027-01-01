@@ -5,14 +5,20 @@ import MapKit
 
 @main
 struct HetLeenApp: App {
+    #if DEBUG && targetEnvironment(simulator)
+    @State private var ride = SimulatorReview.sections.isEmpty ? Ride() : Ride(testFile:URL.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+    private let ephemeral = !SimulatorReview.sections.isEmpty
+    #else
     @State private var ride = Ride()
+    private let ephemeral = false
+    #endif
     var body: some Scene {
         WindowGroup {
             Home().environment(ride)
                 .tint(Color.accent)
                 .onOpenURL { url in Task { await openTripFile(url,ride:ride) } }
         }
-        .modelContainer(for: SavedRide.self)
+        .modelContainer(for: SavedRide.self, inMemory:ephemeral)
     }
 }
 extension Color {
@@ -24,9 +30,15 @@ extension Color {
     }
 }
 struct Home: View {
+    @Environment(\.modelContext) private var context
     @Environment(Ride.self) var ride
     @Environment(\.scenePhase) var phase
-    private var needsClock: Bool { phase == .active && ride.active && !ride.previewing && !ride.paused }
+    private var needsClock: Bool {
+        #if DEBUG && targetEnvironment(simulator)
+        if !SimulatorReview.sections.isEmpty { return false }
+        #endif
+        return phase == .active && ride.active && !ride.previewing && !ride.paused
+    }
     private var shouldAnimate: Bool {
         phase == .active && ride.previewing && ride.playing && !ride.walkMap && ride.tab == 0 && ride.panel == nil
     }
@@ -46,6 +58,9 @@ struct Home: View {
             Tab(t("Highlights","Місця"),systemImage:"camera.fill",value:2) { if let trip = ride.trip { CustomHighlights(trip:trip) } else { Highlights() } }
             Tab(t("Rides","Поїздки"),systemImage:"clock.arrow.circlepath",value:3) { History() }
         }
+        #if DEBUG && targetEnvironment(simulator)
+        .task { await SimulatorReview.run(ride,context) }
+        #endif
         .sheet(item:$ride.panel) { panel in
             NavigationStack {
                 Group {
@@ -53,6 +68,8 @@ struct Home: View {
                     case .tripStop(let i): TripStopView(index:i)
                     case .parking: ParkingView()
                     case .maps: MapOptions()
+                    case .meetup: MeetupView()
+                    case .guidanceOptions: GuidanceSettings()
                     case .checkpoint(let i):
                         if ride.trip != nil { TripStopView(index:i) }
                         else if Track.loop.stops.indices.contains(i) { StopSheet(stop:Track.loop.stops[i]) }

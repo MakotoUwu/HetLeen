@@ -24,6 +24,8 @@ struct Timeline: View {
                             Image(systemName:"chevron.right").font(.caption.bold())
                         }.font(.subheadline.bold())
                     }.accessibilityIdentifier("editTiming")
+                    TimingAssistant()
+                    MeetupButton()
                     warnings
                     VStack(spacing:0) {
                         trip(clock(ride.plan.departure-15),"bicycle","Blue-bike",t("Optional bike rental","Прокат за бажанням"))

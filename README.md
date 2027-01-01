@@ -14,7 +14,23 @@ The built-in guide pairs a **23.4 km cycling loop** in East Flanders with a **1.
 
 ![Three iPhone screens showing the riding view, a photo guide to Beirtjesbrug and the purple walking route through the forest.](docs/images/views.jpg)
 
-**Watch the app in action** &nbsp; [Park and walk · 21 s](docs/demos/03-Free-walk.mp4) &nbsp; · &nbsp; [Two-finger tilt · 12 s](docs/demos/06-Map-tilt.mp4) &nbsp; · &nbsp; [All seven clips](docs/demos/README.md)
+**Watch the app in action** &nbsp; [Park & Explore · 19 s](docs/demos/1.3/05-Park-and-explore.mp4) &nbsp; · &nbsp; [Two-finger tilt · 12 s](docs/demos/06-Map-tilt.mp4) &nbsp; · &nbsp; [All 15 clips](docs/demos/README.md)
+
+## A ride with friends in 1.3
+
+Start with **Routes → Build a route**. Pick **Eeklo**, **Gent** or **Mechelen** and tap the map to place stops. Drag a pin to change the route. **Quiet** favours paths and smaller streets, **Scenic** favours signed routes and **Direct** looks for the shortest connection. Tap **Add walk here**, choose places to visit on foot and tap **Back to ride**. The walking loop returns to the bike. Use **Close loop** if you want to cycle back to the start too.
+
+Planning works offline within one included region at a time. Extra PMTiles files add map detail only. For other areas, [import a GPX](#plan-your-own-ride).
+
+| When | What to try |
+| --- | --- |
+| Meeting friends | Open **Plan → Ride together**. Pick a stop, time and group size. The QR code opens a fixed pin in Apple Maps. **Share invitation** includes the time too. Nobody’s live position is shared. |
+| Following a route | Tap the speaker for spoken turns and vibrations. One pulse means left, two mean right. Look for rough surfaces ahead and an orange path back to the route when a local connection is available. |
+| Approaching a stop | A card can appear up to 400 m ahead. **Explore** opens the stop and nearby places. **Skip** hides the card for this ride and keeps the stop in the plan. Distances to nearby places are straight-line estimates. |
+| Taking a spontaneous walk | Tap **Park & Explore** while recording. Check the bike pin, then walk. **Retrace** shows your recorded path back. At the bike, tap **Resume ride**. Cycling distance stays where you left it. |
+| Running late | On the built-in Het Leen route, **Plan → Make up time** suggests shorter lunch or photo stops while keeping the walk. Review the new return time before applying changes. You can undo them. |
+| Saving power | **Ride guidance → Low power** reduces map refreshes and requests fewer cycling GPS updates. Short movements may be missed. Walking keeps its usual GPS settings. |
+| After the ride | Open **Rides → Replay ride** to follow your recording and revisit guide photos where available. **Share card** previews an image with the route outline, date, title and stats. Walking stats require a recorded walk. |
 
 ## Try the walk
 
@@ -24,7 +40,7 @@ Try the original Het Leen route in the simulator. Preview runs without GPS and l
 2. Tap the walking figure, or open **Ride stats → Walk at 57**. The purple line leads through the park. Tap **Pond** for a photo and a short walking guide.
 3. Close the guide and tap **Ride → Resume**. The cycling preview continues from the same distance.
 
-On a live ride, the app can save your bike’s location with a recent, accurate GPS fix near the stop. Check the pin before walking away. You can place it manually or move it. **Find bikes** shows the parking location and the straight-line distance. Once you’re back, confirm **Resume cycling** to clear the pin and start a new segment.
+On a live ride, the app can save your bike’s location with a recent, accurate GPS fix. You can also place or move the pin manually. **Find bikes** shows the parking location and the straight-line distance. Confirming **Resume cycling** clears the pin and starts a new cycling segment.
 
 ## Plan your own ride
 
@@ -68,8 +84,11 @@ The first script downloads MapLibre Native for iOS and checks its SHA-256 digest
 | --- | --- |
 | Route geometry | [Route.swift](HetLeen/Route.swift) parses GPX, matches fixes to route segments and estimates arrivals. |
 | Trip planner | [Trip.swift](HetLeen/Trip.swift) models stops and walks. [TripLibrary.swift](HetLeen/TripLibrary.swift) handles local plans and sharing. |
+| Offline planning | [BuilderGraph.swift](HetLeen/BuilderGraph.swift) finds paths for bikes and walkers. [BuilderDraft.swift](HetLeen/BuilderDraft.swift) connects them in one trip. |
+| Ride guidance | [Navigator.swift](HetLeen/Navigator.swift) handles turns, surface hints and rejoining. [DayTools.swift](HetLeen/DayTools.swift) handles invitations and schedule changes. |
 | Local map | [VectorMap.swift](HetLeen/VectorMap.swift) controls the MapLibre camera and overlays. [VectorStyle.swift](HetLeen/VectorStyle.swift) styles the layers. [MapPacks.swift](HetLeen/MapPacks.swift) manages regional files. |
 | Ride lifecycle | [Recording.swift](HetLeen/Recording.swift) handles Core Location updates, pauses, the walk, recovery and GPX export. |
+| Ride replay | [WalkLog.swift](HetLeen/WalkLog.swift) records walks separately. [MemoryReplay.swift](HetLeen/MemoryReplay.swift) combines the activities for playback. |
 | Field guide | [Guide.swift](HetLeen/Guide.swift) pairs junctions with photographs, walking directions and local references. |
 | Live Activity | [LiveStatus.swift](HetLeen/LiveStatus.swift) updates the [Lock Screen and Dynamic Island views](LiveActivity/Widget.swift). |
 
@@ -83,7 +102,7 @@ Active GPS recording can continue in the background. An optional **Live Activity
 
 Ride history stays on the device. A shared `.hetleen` plan excludes the recorded GPS activity and bike parking pin. Review your planned stops, notes, photos and any exported GPS tracks before sharing them.
 
-This is a personal field guide. It has no live closures or automatic rerouting. Follow posted signs and [check park access](https://oost-vlaanderen.be/ontspannen/recreatiedomeinen/het-leen/praktisch/openingsuren-en-toegang.html) before setting out.
+Turn prompts follow bends in the GPX. Street names on the Het Leen loop are approximate. Surface hints, nearby places and paths back to the route depend on the bundled OpenStreetMap data. Closures and opening hours can change. Follow posted signs and [check park access](https://oost-vlaanderen.be/ontspannen/recreatiedomeinen/het-leen/praktisch/openingsuren-en-toegang.html) before setting out.
 
 ---
 

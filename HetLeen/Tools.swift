@@ -31,6 +31,7 @@ struct History: View {
     @Environment(Ride.self) var ride
     @Environment(\.modelContext) var context
     @State private var preparing = false
+    @State private var memory: MemorySource?
     @Query(sort:\SavedRide.date,order:.reverse) var rides:[SavedRide]
     var body: some View {
         NavigationStack {
@@ -53,8 +54,15 @@ struct History: View {
                     VStack(alignment:.leading,spacing:10) {
                         Text(item.date,format:.dateTime.day().month().year().hour().minute()).font(.caption).foregroundStyle(.secondary)
                         Text((item.title ?? "Het Leen")+" · "+km(item.distance)).font(.headline)
+                        if let distance = item.walkingDistance, distance > 0 {
+                            Label(distanceText(distance) + t(" on foot", " пішки"), systemImage:"figure.walk")
+                                .font(.subheadline).foregroundStyle(Color.violet)
+                        }
                         Text(duration(Int(item.moving/60))+"  ·  "+String(format:"%.1f", item.distance*3.6/max(1,item.moving))+t(" km/h"," км/год")+"  ·  ↑ "+distanceText(item.gain))
                             .font(.subheadline)
+                        Button { memory = MemorySource(item) } label: {
+                            Label(t("Replay ride", "Відтворити поїздку"), systemImage:"play.circle.fill")
+                        }.buttonStyle(.borderless).accessibilityIdentifier("rideMemory")
                         if !ride.active {
                             Button {
                                 preparing = true
@@ -81,6 +89,13 @@ struct History: View {
                 }
                 Section { GPXActions() }
             }.navigationTitle(t("Rides","Поїздки"))
+                .sheet(item:$memory) { MemoryView(source:$0) }
+                #if DEBUG && targetEnvironment(simulator)
+                .onReceive(NotificationCenter.default.publisher(for:Notification.Name("memoryDemo"))) { _ in
+                    guard ride.tab == 3 else { return }
+                    memory = .example()
+                }
+                #endif
                 .toolbar { ToolbarItem(placement:.topBarTrailing) {
                     Button { ride.panel = .settings } label:{ Image(systemName:"gearshape") }
                 } }
@@ -113,6 +128,11 @@ struct Settings: View {
     var body: some View {
         @Bindable var ride = ride
         Form {
+            Section {
+                NavigationLink { GuidanceSettings() } label: {
+                    Label(t("Guidance & battery","Підказки та заряд"),systemImage:"speaker.wave.2")
+                }
+            }
             Section(t("Map","Карта")) {
                 Button { ride.panel = .maps } label: { Label(t("Map & layers","Карта та шари"),systemImage:"square.3.layers.3d") }
                 Toggle(t("Keep north up","Північ угорі"),isOn:$ride.northUp)

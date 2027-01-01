@@ -2,27 +2,35 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Het Leen · 1.2</title>
+<title>Het Leen · 1.3</title>
 <style>
-*{box-sizing:border-box}body{font:16px/1.45 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;background:#f7f9f6;color:#122e25;margin:0}main{max-width:960px;margin:auto;padding:5vh 24px;display:grid;grid-template-columns:1fr 1fr;gap:5vw;align-items:center}video{width:100%;max-height:90vh;border-radius:22px;background:#0c221c}small{color:#087455;font-weight:600}h1{letter-spacing:-.045em;font-size:40px;line-height:1.1;margin:.4em 0}p{color:#475e55}nav{display:grid;gap:4px;margin:24px 0}button{color:inherit;text-align:left;font:inherit;font-weight:550;background:transparent;padding:12px 14px;border:0;border-radius:11px;cursor:pointer}button:hover{background:#e5ece7}button[aria-current=true]{background:#104c3a;color:white}button span{display:inline-block;width:2.5em;opacity:.7;font-size:14px;font-variant-numeric:tabular-nums}footer{font-size:13px;color:#537166}a{color:inherit}@media(max-width:680px){main{display:flex;flex-direction:column;padding:16px;gap:18px}video{max-height:56svh;width:auto;max-width:100%}h1{font-size:28px}nav{margin:14px 0}section{width:100%}}
+*{box-sizing:border-box}body{font:16px/1.45 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;background:#f7f9f6;color:#122e25;margin:0}main{max-width:960px;margin:auto;padding:5vh 24px;display:grid;grid-template-columns:1fr 1fr;gap:5vw;align-items:center}video{width:100%;max-height:90vh;border-radius:22px;background:#0c221c}small{color:#087455;font-weight:600}h1{letter-spacing:-.045em;font-size:40px;line-height:1.1;margin:.4em 0}p{color:#475e55}nav{display:grid;gap:4px;margin:20px 0;max-height:48vh;overflow-y:auto;scrollbar-width:thin}button{color:inherit;text-align:left;font:inherit;font-weight:550;background:transparent;padding:12px 14px;border:0;border-radius:11px;cursor:pointer}button:hover{background:#e5ece7}button[aria-current=true]{background:#104c3a;color:white}button span{display:inline-block;width:2.5em;opacity:.7;font-size:14px;font-variant-numeric:tabular-nums}footer{font-size:13px;color:#537166}a{color:inherit}@media(max-width:680px){main{display:flex;flex-direction:column;padding:16px;gap:18px}video{max-height:56svh;width:auto;max-width:100%}h1{font-size:28px}nav{margin:14px 0;max-height:none}section{width:100%}}
 </style>
-<main><video controls playsinline preload="metadata" src="01-My-routes.mp4" aria-label="iPhone simulator recording"></video>
-<section><small>Het Leen &nbsp; / &nbsp; 1.2</small><h1>Ride, walk, ride on.</h1>
+<main><video controls playsinline preload="metadata" src="1.3/01-Route-builder.mp4" aria-label="iPhone simulator recording"></video>
+<section><small>Het Leen &nbsp; / &nbsp; 1.3</small><h1>Ride, walk, ride on.</h1>
 <p id="detail" aria-live="polite"></p><nav aria-label="Feature videos"></nav>
 <footer><a download id="save">Save this clip</a> · Recorded in the iPhone simulator using sample trips. The tilt demo uses two-finger swipes.</footer>
 </section></main>
 <script>
 const clips=[
-["My routes","My-routes","Filter your library for days that include a walk. Pick a route to review its stops and timing."],
-["One GPX, two activities","Mixed-GPX","Open a file with separate cycling and walking tracks. Share both tracks together or save the full trip with your notes and photos."],
-["A free walk","Free-walk","Choose a spot on your ride and allow time to explore on foot. Resume the bike route where you left it."],
-["Ride a favorite again","Reuse-a-ride","Use the path of a recorded ride as the starting point for a new plan."],
-["Cycle highways","Cycle-highways","See the F1 through Mechelen in daylight and at night. The blue F routes have their own switch in Map & layers."],
-["Map tilt","Map-tilt","Slide two fingers together up or down to change the viewing angle. Use 2D to bring the map back to flat."],
-["Match a walking GPX","Match-a-walking-GPX","Review the suggested stop where your walking track starts near the ride. Save it to include the walk in your day."]];
+["Route builder", "1.3/01-Route-builder.mp4", "Place cycling stops, attach a walk and close the bike loop on the offline map."],
+["Ride together", "1.3/02-Ride-together.mp4", "Choose Beirtjesbrug and share a meeting pin. The invitation includes the time, and the QR code opens the location."],
+["Navigation", "1.3/03-Navigation.mp4", "Follow a turn and find a way back. A second route in Eeklo shows a gravel warning."],
+["Photo stops", "1.3/04-Discover.mp4", "Open the bridge photo and nearby places as you approach, or skip the card for this ride."],
+["Park & Explore", "1.3/05-Park-and-explore.mp4", "Leave the bike at 21.7 km. Walk 600 m and retrace your steps, then pick up the ride at the same distance."],
+["Day plan", "1.3/06-Day-plan.mp4", "Add 25 minutes to the walk and preview a shorter break to get back on time."],
+["Low power", "1.3/07-Battery.mp4", "See which settings change on the bike. The walk keeps its usual GPS detail. Battery savings haven’t been measured."],
+["Ride replay", "1.3/08-Memories.mp4", "Replay the recording with photo stops and preview a card showing both activities."],
+["My routes", "01-My-routes.mp4", "Filter your library for days that include a walk. Pick a route to review its stops and timing."],
+["One GPX, two activities", "02-Mixed-GPX.mp4", "Open a file with separate cycling and walking tracks. Share both tracks together or save the full trip with your notes and photos."],
+["A free walk", "03-Free-walk.mp4", "Choose a spot on your ride and allow time to explore on foot. Resume the bike route where you left it."],
+["Ride a favorite again", "04-Reuse-a-ride.mp4", "Use the path of a recorded ride as the starting point for a new plan."],
+["Cycle highways", "05-Cycle-highways.mp4", "See the F1 through Mechelen in daylight and at night. The blue F routes have their own switch in Map & layers."],
+["Map tilt", "06-Map-tilt.mp4", "Slide two fingers together up or down to change the viewing angle. Use 2D to bring the map back to flat."],
+["Match a walking GPX", "07-Match-a-walking-GPX.mp4", "Review the suggested stop where your walking track starts near the ride. Save it to include the walk in your day."]];
 const video=document.querySelector('video'),nav=document.querySelector('nav');
 function select(i,play){
-const [title,file,description]=clips[i],path=String(i+1).padStart(2,'0')+'-'+file+'.mp4';
+const [title,path,description]=clips[i];
 for(let j=0;j<clips.length;j++)nav.children[j].setAttribute('aria-current',j===i);
 document.querySelector('#detail').textContent=description;
 document.querySelector('#save').href=path;

@@ -38,7 +38,7 @@ struct Dashboard: View {
         .sensoryFeedback(.selection,trigger:ride.mode)
     }
     func expand() {
-        if ride.walkMap { ride.panel = ride.trip == nil ? .park : .parking }
+        if ride.walkMap { ride.panel = ride.trip == nil && ride.walkStopID != nil ? .park : .parking }
         else if ride.active { ride.panel = .detail }
         else { withAnimation(.snappy) { expanded.toggle() } }
     }
@@ -109,16 +109,21 @@ struct Dashboard: View {
     }
     var walkPanel: some View {
         let id = ride.walkStopID
+        let exploring = ride.mode == .walking && (id == nil || ride.retracing)
         let custom = id.flatMap { ride.trip?.stops[$0] }
         return VStack(alignment:.leading,spacing:12) {
             HStack {
                 VStack(alignment:.leading,spacing:5) {
-                    Label(ride.trip == nil ? t("WALK FROM 57","ПІШКИ ВІД 57") :
+                    Label(exploring ? t("PARK & EXPLORE","ПРОГУЛЯНКА") : ride.trip == nil ? t("WALK FROM 57","ПІШКИ ВІД 57") :
                             ride.walkTrack == nil ? t("FREE WALK","ВІЛЬНА ПРОГУЛЯНКА") : t("WALK","ПІШКИ"),systemImage:"figure.walk")
                         .font(.caption.bold()).foregroundStyle(Color.violet)
-                    Text(custom?.title ?? (ride.trip == nil ? t("Forest walk","Лісова прогулянка") : t("Walk break","Прогулянка")))
+                    Text(exploring ? (ride.retracing ? (ride.nearBike ? t("Back at the bike","Біля велосипеда") : t("Retrace your steps","Назад своїм шляхом")) : t("Walk at your pace","Вільна прогулянка")) :
+                         (custom?.title ?? (ride.trip == nil ? t("Forest walk","Лісова прогулянка") : t("Walk break","Прогулянка"))))
                         .font(.system(.title2,design:.rounded).bold()).lineLimit(1)
-                    if let track = ride.walkTrack {
+                    if exploring {
+                        Text(distanceText(ride.walkDistance) + t(" walked  ·  "," пішки  ·  ") + km(ride.ridden) + t(" by bike"," велосипедом"))
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    } else if let track = ride.walkTrack {
                         Text(km(track.length) + "  ·  " + duration(custom?.minutes ?? ride.plan.walk))
                             .font(.subheadline).foregroundStyle(.secondary)
                     } else if let custom, custom.minutes > 0 {
@@ -127,7 +132,12 @@ struct Dashboard: View {
                     }
                 }
                 Spacer()
-                if ride.trip == nil {
+                if let id, ride.mode == .walking, ride.walkDistance > 0 {
+                    Button { ride.panel = ride.trip == nil ? .park : .tripStop(id) } label: {
+                        Disk(symbol:"map",label:t("Walk guide","Гід"))
+                    }
+                }
+                if ride.trip == nil && id != nil {
                     Button { ride.panel = .lunch } label: { Disk(symbol:"fork.knife",label:t("Lunch","Обід")) }
                 }
                 if ride.mode == .walking {
@@ -143,29 +153,39 @@ struct Dashboard: View {
                     if let bike = ride.bike {
                         Button { ride.findBike() } label: {
                             let distance = ride.position.map { ride.stale ? "" : " · " + distanceText($0.meters(to:bike)) }
-                            Label(t("Find bikes","До велосипеда")+(distance ?? ""),systemImage:"location.fill")
+                            Label(t("Bike pin","Велосипед")+(distance ?? ""),systemImage:"location.fill")
                         }.accessibilityIdentifier("findBikes")
                     }
                 }.font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.8)
             }
             HStack {
-                if ride.trip == nil || id != nil {
+                if ride.mode == .walking, ride.bike != nil, ride.walkDistance > 0 {
+                    Button {
+                        if ride.retracing { ride.stopRetracing() } else { ride.retrace() }
+                    } label: {
+                        Label(ride.retracing ? t("Explore","Гуляти") : t("Retrace","Назад"),systemImage:ride.retracing ? "figure.walk" : "arrow.uturn.backward")
+                    }.buttonStyle(Primary(secondary:ride.retracing)).accessibilityIdentifier("retrace")
+                } else if id != nil || (ride.trip == nil && !exploring) {
                     Button { ride.panel = ride.trip == nil ? .park : id.map(Panel.tripStop) } label:{
                         Label(ride.walkTrack == nil ? t("Stop details","Про зупинку") : t("Walk guide","Гід"),systemImage:"map")
                     }
                         .buttonStyle(Primary()).accessibilityIdentifier("guide")
                 }
                 Button {
-                    if ride.mode == .walking { ride.panel = .parking }
+                    if ride.mode == .walking && ride.nearBike && ride.retracing { ride.resumeCycling() }
+                    else if ride.mode == .walking { ride.panel = .parking }
                     else { ride.returnToRide() }
                 } label:{
                     Label(ride.mode == .walking ? t("Resume ride","Далі вело") : t("Ride","Їхати"),systemImage:"bicycle")
-                }.buttonStyle(Primary(secondary:true)).accessibilityIdentifier("returnToRide")
+                }.buttonStyle(Primary(secondary:!ride.retracing)).accessibilityIdentifier("returnToRide")
             }
         }
     }
     var ridePanel: some View {
         VStack(spacing:12) {
+            if let place = ride.upcomingDiscovery {
+                DiscoveryCard(stop:place).id(place.id).transition(.move(edge:.bottom).combined(with:.opacity))
+            }
             HStack {
                 if ride.previewing {
                     Text(t("PREVIEW","ПЕРЕГЛЯД")).font(.caption2.bold()).foregroundStyle(Color.accent)
@@ -230,6 +250,7 @@ struct Guidance: View {
         let near = walk ?? ride.track.stops.first { ($0.highlight || ride.trip != nil && $0.id > 0) && abs($0.meters-ride.progress) < 60 }
         let off = ride.offRoute
         let access = ride.trip == nil && ride.accessDistance != nil && !ride.previewing
+        let turn = near == nil && !arrived ? ride.turnCue : nil
         let target = near ?? s
         let walkingStop = ride.trip?.stops[target.id].isWalk == true
         let title: String = if !ride.insideArea { t("Outside map","Поза картою") }
@@ -237,6 +258,7 @@ struct Guidance: View {
             else if access { "Spoorwegpad" }
             else if walk != nil || atPark { t("Park & walk","Час прогулянки") }
             else if arrived { t("Route complete","Фініш") }
+            else if let turn { turn.title }
             else if let near { near.title }
             else if s.id == 0 { t("Find the start","До старту") }
             else { distanceText(max(0,s.meters-ride.progress)) }
@@ -244,6 +266,8 @@ struct Guidance: View {
             HStack(spacing:11) {
                 if off {
                     Image(systemName:"exclamationmark.triangle.fill").font(.title)
+                } else if let turn {
+                    Image(systemName:turn.icon).font(.system(size:30,weight:.heavy)).frame(width:44)
                 } else if walkingStop {
                     Image(systemName:"figure.walk").font(.title2.bold()).foregroundStyle(Color.violet)
                         .frame(width:44,height:44).background(Color.white,in:Circle())
@@ -255,7 +279,7 @@ struct Guidance: View {
                         .font(.system(size:23,weight:.heavy,design:.rounded))
                     Text(access ? (arrived ? t("Return to Blue-bike","До Blue-bike") : distanceText(ride.accessDistance ?? 0)+" → 98") :
                             off ? distanceText(ride.deviation)+t(" from route"," від маршруту") :
-                            (near != nil && !walkingStop ? t("View stop","Про зупинку") : target.title) + "  ·  " + clock(ride.eta(target)))
+                            turn.map { distanceText($0.distance) + "  ·  " + target.junction } ?? ((near != nil && !walkingStop ? t("View stop","Про зупинку") : target.title) + "  ·  " + clock(ride.eta(target))))
                         .font(.system(size:14,weight:.semibold)).foregroundStyle(.white.opacity(0.9))
                 }.lineLimit(1).minimumScaleFactor(0.65)
                 Spacer(minLength:1)

@@ -9,7 +9,7 @@ struct ParkingView: View {
     var fallback: Geo {
         if let b = ride.bike { return b }
         if ride.canSaveBike, let p = ride.position { return p }
-        if ride.trip == nil && ride.walkMap { return ParkData.pois[4].point }
+        if ride.trip == nil && ride.walkStopID == 12 { return ParkData.pois[4].point }
         return ride.walkTrack?.points.first ?? ride.walkPoint ?? ride.track.at(ride.progress)
     }
     private func choose(_ point:Geo) {
@@ -28,6 +28,12 @@ struct ParkingView: View {
                     if let track = ride.walkTrack {
                         ForEach(track.segments.indices,id:\.self) { i in
                             MapPolyline(coordinates:track.segments[i].map(\.cl)).stroke(Color.violet,lineWidth:4)
+                        }
+                    }
+                    let lines = ride.walkSegments
+                    ForEach(lines.indices,id:\.self) { i in
+                        if lines[i].count > 1 {
+                            MapPolyline(coordinates:lines[i].map(\.cl)).stroke(Color.accent,lineWidth:4)
                         }
                     }
                     if let bike = ride.bike { Marker(t("Saved","Збережено"),systemImage:"bicycle",coordinate:bike.cl).tint(.blue) }
@@ -61,6 +67,15 @@ struct ParkingView: View {
                     if ride.bike != nil { Button(t("Find bikes","Знайти велосипеди")) { ride.findBike() } }
                 }.font(.subheadline.bold())
                 if ride.mode == .walking || ride.restoredWalking {
+                    if let distance = ride.bikeDistance {
+                        Label(t("Bike · ","До велосипеда · ") + distanceText(distance) + t(" in a straight line"," по прямій"),systemImage:"location")
+                            .font(.subheadline.weight(.medium))
+                    }
+                    if ride.mode == .walking, ride.bike != nil, ride.walkDistance > 0 {
+                        Button { ride.retrace() } label: {
+                            Label(t("Retrace walk","Повернутися своїм шляхом"),systemImage:"arrow.uturn.backward")
+                        }.buttonStyle(Primary(secondary:true)).accessibilityIdentifier("retraceFromParking")
+                    }
                     Button { confirm = true } label: { Label(t("Resume cycling","Далі велосипедом"),systemImage:"bicycle") }
                         .buttonStyle(Primary(secondary:true)).accessibilityIdentifier("resumeBike")
                 }
@@ -69,7 +84,9 @@ struct ParkingView: View {
             }.padding()
         }.navigationTitle(t("Bike parking","Велопарковка"))
         .onAppear { choose(fallback) }
-        .onChange(of:ride.canSaveBike) { _,valid in if valid, ride.bike == nil, let p = ride.position { choose(p) } }
+        .onChange(of:ride.canSaveBike) { _,valid in
+            if valid, ride.bike == nil, !camera.positionedByUser, let p = ride.position { choose(p) }
+        }
         .confirmationDialog(t("Back at the bikes? Resuming clears this parking pin.","Ви біля велосипедів? Позначку буде видалено."),isPresented:$confirm,titleVisibility:.visible) {
             Button(t("Resume cycling","Далі велосипедом")) { ride.panel = nil; ride.resumeCycling() }
         }

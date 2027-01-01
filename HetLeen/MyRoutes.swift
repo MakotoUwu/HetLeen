@@ -66,6 +66,11 @@ struct TripsView: View {
     @State private var inbox = TripInbox.shared
     @State private var summaries: [TripLibrary.Summary] = []
     @State private var importing = false
+    private enum BuilderLaunch: Int, Identifiable {
+        case plan, demo
+        var id: Int { rawValue }
+    }
+    @State private var building: BuilderLaunch?
     @State private var loading = false
     @State private var deleting: TripLibrary.Summary?
     @State private var query = ""
@@ -129,6 +134,15 @@ struct TripsView: View {
         .sheet(item:$inbox.pending,onDismiss:{ Task { await refresh() } }) { trip in
             TripEditor(trip:trip)
         }
+        .fullScreenCover(item:$building,onDismiss:{ Task { await refresh() } }) { launch in
+            BuilderView(demo:launch == .demo)
+        }
+        #if DEBUG && targetEnvironment(simulator)
+        .onReceive(NotificationCenter.default.publisher(for:Notification.Name("builderDemo"))) { _ in
+            guard !ride.active, building == nil else { return }
+            building = .demo
+        }
+        #endif
         .alert(t("My routes","Мої маршрути"),isPresented:Binding(get:{issue != nil},set:{ if !$0 { issue = nil } })) {
             Button("OK",role:.cancel) {}
         } message: { Text(issue ?? "") }
@@ -136,10 +150,14 @@ struct TripsView: View {
 
     private var actions: some View {
         Section {
-            Button { importing = true } label: {
-                Label(t("Import GPX or trip","Імпорт GPX або поїздки"),systemImage:"plus.circle.fill")
-            }.buttonStyle(Primary()).accessibilityIdentifier("tripImport")
+            Button { building = .plan } label: {
+                Label(t("Build a route","Створити маршрут"),systemImage:"point.topleft.down.to.point.bottomright.curvepath.fill")
+            }.buttonStyle(Primary()).accessibilityIdentifier("tripBuild")
                 .listRowInsets(EdgeInsets()).listRowBackground(Color.clear).listRowSeparator(.hidden)
+            Button { importing = true } label: {
+                Label(t("Import GPX or trip","Імпорт GPX або поїздки"),systemImage:"square.and.arrow.down")
+            }.buttonStyle(Primary(secondary:true)).accessibilityIdentifier("tripImport")
+                .listRowInsets(EdgeInsets(top:8,leading:0,bottom:0,trailing:0)).listRowBackground(Color.clear).listRowSeparator(.hidden)
             Link(destination:URL(string:"https://cycle.travel/map")!) {
                 HStack(spacing:5) {
                     Text(t("Plan on cycle.travel","Спланувати в cycle.travel"))
@@ -148,8 +166,8 @@ struct TripsView: View {
             }.listRowBackground(Color.clear).listRowSeparator(.hidden)
         } footer: {
             if summaries.isEmpty {
-                Text(t("Start with a bike GPX. Add a walk at any stop, with or without a second file.",
-                       "Імпортуйте велотрек GPX. Додавайте прогулянки на зупинках з окремим треком або без нього."))
+                Text(t("Plan a ride with walks offline in Eeklo, Gent or Mechelen. Import GPX for other areas.",
+                       "Плануйте велопоїздки з прогулянками офлайн в Екло, Генті й Мехелені. Для інших місць імпортуйте GPX."))
             }
         }
     }
