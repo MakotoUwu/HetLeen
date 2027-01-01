@@ -90,3 +90,77 @@ extension Trip {
         return Data((xml + "</gpx>").utf8)
     }
 }
+
+// Only used with the two local documents written by Workout.gpx. Preserve
+// each trkseg verbatim, including elevation, timestamps and recording gaps.
+// External files still go through the normal GPX parser.
+enum RecordedGPX {
+    private struct Segment {
+        let xml: Substring
+        let start: Date?
+    }
+
+    private static func segments(_ data: Data, count: Int) throws -> [Segment] {
+        guard let xml = String(data:data, encoding:.utf8) else { throw TripIssue.document }
+        let iso = ISO8601DateFormatter()
+        var result = [Segment]()
+        var rest = xml[...]
+        while let begin = rest.range(of:"<trkseg>") {
+            guard let end = rest[begin.upperBound...].range(of:"</trkseg>") else { throw TripIssue.document }
+            let body = rest[begin.lowerBound..<end.upperBound]
+            var start: Date?
+            if let time = body.range(of:"<time>"), let close = body[time.upperBound...].range(of:"</time>") {
+                start = iso.date(from:String(body[time.upperBound..<close.lowerBound]))
+            }
+            result.append(Segment(xml:body, start:start))
+            rest = rest[end.upperBound...]
+        }
+        guard result.count == count else { throw TripIssue.document }
+        return result
+    }
+
+    static func mixed(bike: Data, walk: Data, title: String) throws -> Data {
+        let ride: Track, foot: Track
+        do {
+            ride = try GPX.read(bike)
+            foot = try GPX.readWalking(walk)
+        } catch GPX.Problem.size { throw TripIssue.size }
+        catch { throw TripIssue.document }
+        let cycling = try segments(bike, count:ride.segments.count)
+        let walking = try segments(walk, count:foot.segments.count)
+        let starts = cycling.compactMap(\.start)
+        let timed = starts.count == cycling.count && walking.allSatisfy { $0.start != nil }
+
+        // A resumed ride always starts a new cycling segment. A GPS dropout
+        // while on foot only starts another trkseg in the same walking track.
+        var groups = [(meters: Double, segments: [Segment])]()
+        var nextRide = 0
+        for (index, segment) in walking.enumerated() {
+            let start = foot.segments[index][0]
+            let meters: Double
+            if timed, let date = segment.start {
+                while nextRide < starts.count, starts[nextRide] <= date { nextRide += 1 }
+                let end = nextRide < starts.count ? ride.segmentStarts[nextRide] - 1 : ride.points.count - 1
+                let point = max(0,end)
+                meters = ride.anchoredDistance(Match(meters:ride.chain[point],offset:0,onLine:ride.points[point]))
+            } else {
+                meters = groups.last?.meters ?? ride.anchoredDistance(ride.match(start))
+            }
+            if groups.last?.meters != meters { groups.append((meters,[])) }
+            groups[groups.count - 1].segments.append(segment)
+        }
+        var stops = [Checkpoint]()
+        var xml = "<trk><name>\(GPX.escape(title))</name><type>cycling</type>"
+        for segment in cycling { xml += segment.xml }
+        xml += "</trk>"
+        for (i, group) in groups.enumerated() {
+            let name = t("Walk","Прогулянка") + (groups.count > 1 ? " \(i+1)" : "")
+            stops.append(Checkpoint(id:i,number:i+1,point:ride.at(group.meters),meters:group.meters,customTitle:name))
+            xml += "<trk><name>\(name)</name><type>walking</type>" + GPX.distanceExtension(group.meters)
+            for segment in group.segments { xml += segment.xml }
+            xml += "</trk>"
+        }
+        let waypoints = ride.replacingStops(stops).waypointXML(includeDistances:true)
+        return Data((GPX.header + waypoints + xml + "</gpx>").utf8)
+    }
+}

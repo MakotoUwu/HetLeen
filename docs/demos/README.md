@@ -2,7 +2,19 @@
 
 [Het Leen](../../README.md) · [Українською](../uk.md) · [Map data and photo credits](../../SOURCES.md)
 
-## New in 1.4
+## New in 1.5
+
+The clips show the actual iPhone simulator with example trips and simulated locations. The walking demo compresses the time between locations.
+
+| Video | Length | What to look for |
+| --- | ---: | --- |
+| [Explore nearby](1.5/01-Explore-nearby.mp4) | 14 s | Find the pond and follow a path on the offline map. |
+| [Back to the bike](1.5/02-Bike-return-and-undo.mp4) | 16 s | Watch the GPS accuracy change, resume cycling, then undo. |
+| [Photo stops](1.5/03-Photo-stops-and-undo.mp4) | 12 s | Stop near the bridge to expand the photo card. Skip it and bring it back. |
+| [Export a recorded ride](1.5/04-Mixed-GPX.mp4) | 11 s | Keep both activities in one GPX or use the ride as a new route. |
+| [Ride and Walk](1.5/05-Ride-to-walk.mp4) | 11 s | Switch between the cycling loop and the forest walk. |
+
+## From 1.4
 
 [Map, Ride and Walk · 12 s](1.4/Map-and-Walk.mp4) — Open the map, choose the suggested route and switch to the forest walk. Return to the ride, close the route and dismiss the suggestion. Recorded in the iPhone simulator at normal speed.
 

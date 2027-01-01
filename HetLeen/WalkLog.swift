@@ -1,4 +1,5 @@
 import Foundation
+import CoreLocation
 
 // A workout can contain many walks. Only the active walk appears on the live
 // map, while the walking GPX keeps every leg and timestamp in its own segment.
@@ -69,6 +70,23 @@ struct WalkLog: Codable, Equatable, Sendable {
     }
 }
 
+extension Workout {
+    // Preserve legacy two-coordinate pins. A GPS pin additionally records
+    // the uncertainty at the time it was captured, even before ride start.
+    var parkingValues: [Double]? {
+        guard let parking else { return nil }
+        return [parking.lat, parking.lon] + (parkingAccuracy.map { [$0] } ?? [])
+    }
+
+    mutating func restoreParking(_ values: [Double]) {
+        guard (2...3).contains(values.count) else { return }
+        let pin = Geo(values[0], values[1])
+        guard CLLocationCoordinate2DIsValid(pin.cl) else { return }
+        parking = pin
+        parkingAccuracy = values.count == 3 && (0...35).contains(values[2]) ? values[2] : nil
+    }
+}
+
 extension Ride {
     var walkDistance: Double { workout.walks?.distance ?? 0 }
     var retracing: Bool { workout.walks?.turnaround != nil }
@@ -82,7 +100,19 @@ extension Ride {
         guard let bike, let position, !stale else { return nil }
         return position.meters(to: bike)
     }
-    var nearBike: Bool { (bikeDistance ?? .infinity) <= 20 }
+    var nearBike: Bool {
+        // Both ends of the comparison can be GPS fixes. Treat a manually
+        // placed pin as the selected target and budget only the live error.
+        guard let distance = bikeDistance, accuracy > 0, latestFixReliable else { return false }
+        return distance + accuracy + (workout.parkingAccuracy ?? 0) <= 20
+    }
+    var bikeReturnTitle: String {
+        if nearBike { return t("Back at the bike","Біля велосипеда") }
+        if let distance = bikeDistance, distance <= 20 {
+            return t("Check the bike pin","Перевірте позначку")
+        }
+        return t("Retrace your steps","Назад своїм шляхом")
+    }
 
     func retrace() {
         guard mode == .walking else { return }

@@ -34,7 +34,7 @@ struct RideMap: View {
                     browsing:ride.browsing,walking:ride.walkMap,showTrails:trails || ride.walkMap,
                     reduceMotion:reduceMotion,progress:ride.progress,position:ride.actualPosition,heading:ride.direction,
                     northUp:ride.northUp,following:ride.follow,parking:ride.bike,visited:ride.visited,
-                    routeRevision:ride.routeRevision,walkStopID:ride.walkStopID,
+                    routeRevision:ride.routeRevision,walkStopID:ride.walkStopID,destination:ride.walkMap ? ride.nearbyDestination : nil,
                     trailVersion:ride.trailVersion,saver:ride.navigator.saver,rejoinRevision:ride.navigator.rejoinRevision,
                     onPitch:{ angle in
                         guard !locked else { return }
@@ -123,6 +123,23 @@ struct RideMap: View {
                 }.buttonStyle(.plain).accessibilityIdentifier("perspective")
             }
             NavigationAccessory()
+            if ride.walkMap, let place = ride.nearbyDestination {
+                HStack(spacing:10) {
+                    Image(systemName:place.icon).foregroundStyle(Color.pine)
+                    VStack(alignment:.leading,spacing:2) {
+                        Text(place.title).font(.headline)
+                        Text(place.minutes.map { String($0) + t(" min walk"," хв пішки") + " · " + distanceText(place.meters) }
+                             ?? (distanceText(place.meters) + t(" · straight line"," · по прямій")))
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }.lineLimit(1)
+                    Spacer(minLength:0)
+                    Button { ride.overview() } label: {
+                        Image(systemName:"xmark").frame(width:44,height:44)
+                    }.accessibilityLabel(t("Close place","Закрити місце")).accessibilityIdentifier("closePlace")
+                }.padding(.leading,16).padding(.vertical,6).padding(.trailing,4)
+                    .background(Color(uiColor:.systemBackground),in:RoundedRectangle(cornerRadius:20))
+                    .shadow(color:.black.opacity(0.1),radius:6,y:2)
+            }
             Spacer(minLength:2)
             HStack(alignment:.bottom) {
                 VStack(alignment:.leading,spacing:10) {
@@ -150,7 +167,16 @@ struct RideMap: View {
                 }
                 Spacer()
                 VStack(alignment:.trailing, spacing:10) {
-                    if ride.active && !ride.walkMap && !ride.previewing {
+                    if ride.walkMap {
+                        Button { ride.panel = .nearby } label: {
+                            Label(t("Nearby","Поруч"),systemImage:"binoculars.fill")
+                                .font(.subheadline.bold()).foregroundStyle(Color.pine)
+                                .padding(.horizontal,16).frame(minHeight:46)
+                                .background(Color(uiColor:.systemBackground),in:.capsule)
+                                .shadow(color:.black.opacity(0.12),radius:6,y:2)
+                        }.buttonStyle(.plain).accessibilityLabel(t("Explore nearby","Що поруч"))
+                            .accessibilityIdentifier("nearby")
+                    } else if ride.active && !ride.previewing {
                         Button { ride.parkAndExplore() } label: {
                             Label(ride.restoredWalking ? t("Continue walk","Далі пішки") : t("Park & Explore","Зупинка й прогулянка"),systemImage:"figure.walk")
                                 .labelStyle(TightLabel())
@@ -177,6 +203,7 @@ struct RideMap: View {
                         .shadow(color:.black.opacity(0.15),radius:6,y:2)
                     Button {
                         if ride.active && ride.mode != .paused {
+                            ride.nearbyDestination = nil
                             ride.follow = true; ride.resetMap = UUID()
                         } else { ride.locate() }
                     } label: { Disk(symbol:ride.follow ? "location.fill" : "location", label:t("My location","Моє місце"),selected:ride.follow) }

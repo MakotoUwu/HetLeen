@@ -1,4 +1,5 @@
 import XCTest
+import SwiftData
 @testable import HetLeen
 
 final class MixedGPXTests: XCTestCase {
@@ -116,5 +117,96 @@ final class MixedGPXTests: XCTestCase {
         XCTAssertEqual(copy.stops.map(\.title), stops.map(\.title))
         XCTAssertEqual(copy.stops.map(\.meters), stops.map(\.meters))
         XCTAssertEqual(copy.stops.map { $0.walk?.segments }, stops.map { $0.walk?.segments })
+    }
+}
+
+extension MixedGPXTests {
+    @MainActor func testReopenSavedDayAndReuseBothLegsAtJunction57() throws {
+        let folder = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
+        defer { try? FileManager.default.removeItem(at:folder) }
+        let url = folder.appendingPathComponent("history.store")
+        let route = Track.loop
+        let split = route.stops[12].meters
+        let trail = try XCTUnwrap(ParkData.walk)
+        let zero = Date(timeIntervalSince1970:1_700_000_000)
+        var day = Workout()
+        day.started = zero
+        day.distance = route.length
+        day.samples = route.points.indices.map { i in
+            let m = route.chain[i]
+            return Sample(point:route.points[i],time:zero.addingTimeInterval(m/4 + (m > split ? 3600 : 0)),
+                          elevation:nil,newSegment:i == 0 || (m > split && route.chain[i-1] <= split))
+        }
+        let arrival = zero.addingTimeInterval(split/4)
+        var walk = WalkLog()
+        walk.begin(at:nil,time:nil)
+        for m in stride(from:0.0,through:trail.length,by:8) {
+            _ = walk.record(trail.at(m),at:arrival.addingTimeInterval(30+m/1.3),accuracy:3,speed:1.3)
+        }
+        walk.end()
+        day.walks = walk
+        try autoreleasepool {
+            let store = try ModelContainer(for:SavedRide.self,configurations:ModelConfiguration(url:url))
+            let context = ModelContext(store)
+            context.insert(SavedRide(day,end:zero.addingTimeInterval(3600+route.length/4),title:"Friends"))
+            try context.save()
+        }
+        let reopened = try ModelContainer(for:SavedRide.self,configurations:ModelConfiguration(url:url))
+        let context = ModelContext(reopened)
+        let saved = try XCTUnwrap(context.fetch(FetchDescriptor<SavedRide>()).first)
+        let source = MemorySource(saved)
+        let gpx = try RecordedGPX.mixed(bike:source.bike,walk:XCTUnwrap(source.walk),title:source.title)
+        let trip = try Trip.fromGPX(gpx,title:source.title)
+        XCTAssertEqual(trip.track.segments,try GPX.read(source.bike).segments)
+        let stops = trip.stops.filter { $0.walk != nil }
+        XCTAssertEqual(stops.count,1)
+        let stop = try XCTUnwrap(stops.first)
+        XCTAssertLessThan(trip.track.at(stop.meters).meters(to:route.at(split)),150)
+        XCTAssertEqual(try XCTUnwrap(stop.walk).length,walk.total,accuracy:0.01)
+        XCTAssertEqual(saved.recording,source.bike)
+        XCTAssertEqual(saved.walkGPX,source.walk)
+        XCTAssertFalse(context.hasChanges)
+    }
+
+    private func fix(_ p: Geo, _ seconds: Int, gap: Bool = false) -> Sample {
+        Sample(point:p,time:Date(timeIntervalSince1970:Double(seconds)),elevation:12.5,newSegment:gap)
+    }
+
+    func testSavedRideExportKeepsTimesWalkingBreaksAndSeparateStops() throws {
+        let a = Geo(51,3), b = Geo(51.01,3), c = Geo(51.02,3), d = Geo(51.03,3)
+        let bike = Workout.gpx([fix(a,1),fix(b,40),fix(b,120,gap:true),fix(c,160),
+                                fix(c,220,gap:true),fix(d,240)],title:"Ride")
+        let p = Geo(51.01,3.001), q = Geo(51.01,3.002), r = Geo(51.02,3.002)
+        let walking = Workout.gpx([fix(b,40),fix(p,55),fix(q,100,gap:true),fix(b,118),
+                                   fix(c,161,gap:true),fix(r,180),fix(c,210)],title:"Walks",walking:true)
+        let mixed = try RecordedGPX.mixed(bike:bike,walk:walking,title:"Rides & <walks>")
+        let xml = String(decoding:mixed,as:UTF8.self)
+        XCTAssertTrue(xml.contains("<name>Rides &amp; &lt;walks&gt;</name><type>cycling</type>"))
+        XCTAssertTrue(xml.contains("<ele>12.5</ele><time>1970-01-01T00:01:40Z</time>"))
+        XCTAssertEqual(xml.components(separatedBy:"<time>").count-1,13)
+        XCTAssertEqual(xml.components(separatedBy:"<type>walking</type>").count-1,2)
+        let trip = try Trip.fromGPX(mixed,title:"Saved")
+        XCTAssertEqual(trip.track.segments,[[a,b],[b,c],[c,d]])
+        let walks = trip.stops.compactMap(\.walk)
+        XCTAssertEqual(walks.map(\.segments),[[[b,p],[q,b]],[[c,r,c]]])
+        XCTAssertEqual(trip.stops.map { trip.track.at($0.meters) },[a,b,c,d])
+        XCTAssertEqual(try GPX.readTrip(bike).walks.count,0)
+    }
+
+    func testRecordedWalkAttachesToCorrectPassOnClosedLoop() throws {
+        let a = Geo(51,3), b = Geo(51.01,3)
+        let bike = Workout.gpx([fix(a,1),fix(b,100),fix(a,200)],title:"Loop")
+        let walk = Workout.gpx([fix(a,210),fix(Geo(51,3.002),220)],title:"Finish",walking:true)
+        let trip = try Trip.fromGPX(RecordedGPX.mixed(bike:bike,walk:walk,title:"Home"),title:"Home")
+        XCTAssertNil(trip.stops.first?.walk)
+        XCTAssertNotNil(trip.stops.last?.walk)
+        XCTAssertEqual(trip.stops.count,2)
+    }
+
+    func testMixedRecordingRejectsCorruptWalkWithoutChangingOriginal() throws {
+        let bike = Workout.gpx([fix(Geo(51,3),1),fix(Geo(51.01,3),2)],title:"Bike")
+        XCTAssertThrowsError(try RecordedGPX.mixed(bike:bike,walk:Data(),title:"Bike"))
+        XCTAssertEqual(try Trip.fromGPX(bike,title:"Bike").track.points.count,2)
     }
 }

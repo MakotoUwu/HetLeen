@@ -33,7 +33,7 @@ Use the test report in Xcode to view the screenshots. If you change targets or b
 
 After the two setup commands above, run `Tools/build-ipa.sh` on a Mac with Xcode. The script builds the app and Live Activity for an iPhone, removes local source paths from compiler output and checks the package. It saves the unsigned IPA and a SHA-256 checksum in `build/`. Signing happens on the recipient’s computer. Keep provisioning profiles, credentials and personal routes outside the project.
 
-The [release workflow](../.github/workflows/ipa.yml) packages the verified loop, offline maps, routing graphs, guide index and photos. See the [1.3 installation notes](releases/1.3.md). The checksum beside the release applies to that exact build. A separate local build may have a different checksum.
+The [release workflow](../.github/workflows/ipa.yml) packages the verified loop, offline maps, routing graphs, guide index and photos. See the [1.5 installation notes](releases/1.5.md). The checksum beside the release applies to that exact build. A separate local build may have a different checksum.
 
 ## Why the GPX is checked
 

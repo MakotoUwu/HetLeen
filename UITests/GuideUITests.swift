@@ -99,6 +99,32 @@ import XCTest
         XCTAssertTrue(app.buttons["openSuggestion"].waitForExistence(timeout:5))
     }
 
+    func testNearbyInWalkPreviewKeepsRide() {
+        app.launchArguments = ["-AppleLanguages","(en)","-isolatedTrips","-suggestRide","YES"]
+        app.launch()
+        press("openSuggestion")
+        press("preview")
+        press("pause")
+        let progress = app.sliders.firstMatch.value as? String
+        XCTAssertNotNil(progress)
+        press("quickWalk")
+        press("nearby")
+        XCTAssertTrue(app.navigationBars["Explore nearby"].waitForExistence(timeout:10))
+        XCTAssertTrue(app.buttons["nearbyPlace-0"].waitForExistence(timeout:15))
+        capture("Nearby walking estimates")
+        press("nearbyPlace-0")
+        XCTAssertTrue(app.buttons["closePlace"].waitForExistence(timeout:8))
+        XCTAssertTrue(app.buttons["nearbyPin"].waitForExistence(timeout:8))
+        capture("Selected place on the map")
+        press("closePlace")
+        XCTAssertTrue(app.buttons["nearbyPin"].waitForNonExistence(timeout:5))
+        press("returnToRide")
+        XCTAssertTrue(app.buttons["pause"].waitForExistence(timeout:8))
+        XCTAssertEqual(progress,app.sliders.firstMatch.value as? String)
+        XCTAssertTrue(app.buttons["pause"].label.contains("Resume"))
+        press("end")
+    }
+
     func testMapAndPlan() {
         app.launchArguments = ["-AppleLanguages","(en)","-isolatedTrips","-suggestRide","YES"]
         app.launch()

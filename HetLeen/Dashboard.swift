@@ -45,6 +45,8 @@ struct Dashboard: View {
         .animation(reduceMotion ? nil : .smooth(duration:0.24),value:ride.walkMap)
         .animation(reduceMotion ? nil : .smooth(duration:0.28),value:ride.active)
         .animation(reduceMotion ? nil : .smooth(duration:0.28),value:ride.upcomingDiscovery?.id)
+        .animation(reduceMotion ? nil : .smooth(duration:0.22),value:ride.compactDiscovery)
+        .animation(reduceMotion ? nil : .smooth(duration:0.22),value:ride.undoID)
         .gesture(DragGesture(minimumDistance:25).onEnded { value in
             if value.translation.height < -25 { expand() }
             else if value.translation.height > 25 { expanded = false }
@@ -130,9 +132,9 @@ struct Dashboard: View {
                     Label(exploring ? t("PARK & EXPLORE","ПРОГУЛЯНКА") : ride.trip == nil ? t("WALK FROM 57","ПІШКИ ВІД 57") :
                             ride.walkTrack == nil ? t("FREE WALK","ВІЛЬНА ПРОГУЛЯНКА") : t("WALK","ПІШКИ"),systemImage:"figure.walk")
                         .font(.caption.bold()).foregroundStyle(Color.violet)
-                    Text(exploring ? (ride.retracing ? (ride.nearBike ? t("Back at the bike","Біля велосипеда") : t("Retrace your steps","Назад своїм шляхом")) : t("Walk at your pace","Вільна прогулянка")) :
+                    Text(exploring ? (ride.retracing ? ride.bikeReturnTitle : t("Walk at your pace","Вільна прогулянка")) :
                          (custom?.title ?? (ride.trip == nil ? t("Forest walk","Лісова прогулянка") : t("Walk break","Прогулянка"))))
-                        .font(.system(.title2,design:.rounded).bold()).lineLimit(1)
+                        .font(.system(.title2,design:.rounded).bold()).lineLimit(1).minimumScaleFactor(0.7)
                     if exploring {
                         Text(distanceText(ride.walkDistance) + t(" walked  ·  "," пішки  ·  ") + km(ride.ridden) + t(" by bike"," велосипедом"))
                             .font(.subheadline).foregroundStyle(.secondary)
@@ -196,7 +198,17 @@ struct Dashboard: View {
     }
     var ridePanel: some View {
         VStack(spacing:12) {
-            if let place = ride.upcomingDiscovery {
+            if let label = ride.undoLabel {
+                HStack(spacing:8) {
+                    Image(systemName:"checkmark.circle.fill")
+                    Text(label).font(.subheadline.weight(.medium))
+                    Spacer()
+                    Button(t("Undo","Скасувати")) { ride.undoLastAction() }
+                        .font(.subheadline.bold()).frame(minWidth:60,minHeight:44)
+                        .accessibilityIdentifier("undoRideAction")
+                }.foregroundStyle(Color.accent).lineLimit(1).minimumScaleFactor(0.8)
+                    .padding(.horizontal,14).background(Color.accent.opacity(0.09),in:.capsule)
+            } else if let place = ride.upcomingDiscovery {
                 DiscoveryCard(stop:place).id(place.id).transition(.move(edge:.bottom).combined(with:.opacity))
             }
             HStack {

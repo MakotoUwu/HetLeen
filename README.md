@@ -2,7 +2,7 @@
 
 # Het Leen
 
-**[Download the iPhone app · v1.4](https://github.com/MakotoUwu/HetLeen/releases/download/v1.4/HetLeen-1.4-unsigned.ipa)** &nbsp; · &nbsp; [Install with Sideloadly](docs/releases/1.4.md) &nbsp; · &nbsp; [Release and checksum](https://github.com/MakotoUwu/HetLeen/releases/tag/v1.4)
+**[Download the iPhone app · v1.5](https://github.com/MakotoUwu/HetLeen/releases/download/v1.5/HetLeen-1.5-unsigned.ipa)** &nbsp; · &nbsp; [Install with Sideloadly](docs/releases/1.5.md) &nbsp; · &nbsp; [Release and checksum](https://github.com/MakotoUwu/HetLeen/releases/tag/v1.5)
 
 Requires iOS 18 or later. Sign the unsigned IPA with your Apple Account on a Mac or Windows PC. A free account needs a refresh every seven days. You can skip Xcode when using [Sideloadly](https://sideloadly.io/faq).
 
@@ -14,7 +14,15 @@ The built-in guide pairs a **23.4 km cycling loop** in East Flanders with a **1.
 
 ![Three iPhone screens showing the riding view, a photo guide to Beirtjesbrug and the purple walking route through the forest.](docs/images/views.jpg)
 
-**Watch the app in action** &nbsp; [Map, Ride and Walk · 12 s](docs/demos/1.4/Map-and-Walk.mp4) &nbsp; · &nbsp; [Park & Explore · 19 s](docs/demos/1.3/05-Park-and-explore.mp4) &nbsp; · &nbsp; [Two-finger tilt · 12 s](docs/demos/06-Map-tilt.mp4) &nbsp; · &nbsp; [All 16 clips](docs/demos/README.md)
+**Watch the app in action** &nbsp; [Explore nearby · 14 s](docs/demos/1.5/01-Explore-nearby.mp4) &nbsp; · &nbsp; [Back to the bike · 16 s](docs/demos/1.5/02-Bike-return-and-undo.mp4) &nbsp; · &nbsp; [Export a mixed GPX · 11 s](docs/demos/1.5/04-Mixed-GPX.mp4) &nbsp; · &nbsp; [All 21 clips](docs/demos/README.md)
+
+## Explore nearby in 1.5
+
+On the walk at junction 57, tap **Nearby** to see the way back to the bike and places like the pond and lookout tower. Tap a row to show a walking path on the map. Refresh after moving. The list uses the offline guide within 1.6 km and estimates walking time at 4.5 km/h. When the app can’t find a path, it shows only the straight-line distance. Place coverage is concentrated around Het Leen.
+
+Photo stops take up less screen space while moving. **Undo** gives you ten seconds to bring back a skipped stop or return to a walk after tapping **Resume ride** by mistake. A weak GPS fix near the bike prompts you to check the pin. You decide when to resume cycling.
+
+For a recording with a walk, open **Rides → Export GPX** or **Use as route**. Choose **Ride & walks** to keep the legs in separate tracks, or **Cycling only**. An exported recording includes precise locations and timestamps. Review it before sharing.
 
 ## A ride with friends
 

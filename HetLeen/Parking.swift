@@ -5,14 +5,14 @@ struct ParkingView: View {
     @Environment(Ride.self) var ride
     @State private var camera: MapCameraPosition = .automatic
     @State private var selected: Geo?
+    @State private var gpsPin: (point:Geo, accuracy:Double)?
     @State private var confirm = false
     var fallback: Geo {
-        if let b = ride.bike { return b }
-        if ride.canSaveBike, let p = ride.position { return p }
         if ride.trip == nil && ride.walkStopID == 12 { return ParkData.pois[4].point }
         return ride.walkTrack?.points.first ?? ride.walkPoint ?? ride.track.at(ride.progress)
     }
-    private func choose(_ point:Geo) {
+    private func choose(_ point:Geo, accuracy:Double? = nil) {
+        gpsPin = accuracy.map { (point,$0) }
         selected = point
         camera = .region(.init(center:point.cl,latitudinalMeters:380,longitudinalMeters:380))
     }
@@ -53,14 +53,17 @@ struct ParkingView: View {
                 if let p = selected { Text(String(format:"%.5f, %.5f",p.lat,p.lon)).font(.footnote.monospaced()) }
                 Button {
                     if let selected {
-                        ride.setParking(selected)
+                        // MapKit rounds the centre slightly. Moving the pin
+                        // by hand replaces the GPS fix with a manual target.
+                        let accuracy = gpsPin.flatMap { $0.point.meters(to:selected) <= 1 ? $0.accuracy : nil }
+                        ride.setParking(selected,uncertainty:accuracy)
                         ride.findBike()
                     }
                 } label: { Label(t("Save parking pin","Зберегти позначку"),systemImage:"mappin.and.ellipse") }
                     .buttonStyle(Primary()).disabled(selected == nil || ride.previewing).accessibilityIdentifier("confirmParking")
                 HStack {
                     Button {
-                        if ride.canSaveBike, let pos = ride.position { choose(pos) }
+                        if ride.canSaveBike, let pos = ride.position { choose(pos,accuracy:ride.accuracy) }
                         else { ride.locate() }
                     } label: { Label(ride.canSaveBike ? t("Use GPS","За GPS") : t("Retry GPS","Оновити GPS"),systemImage:"location") }
                     Spacer()
@@ -83,9 +86,13 @@ struct ParkingView: View {
                     .font(.footnote).foregroundStyle(.secondary)
             }.padding()
         }.navigationTitle(t("Bike parking","Велопарковка"))
-        .onAppear { choose(fallback) }
+        .onAppear {
+            if let bike = ride.bike { choose(bike,accuracy:ride.workout.parkingAccuracy) }
+            else if ride.canSaveBike, let p = ride.position { choose(p,accuracy:ride.accuracy) }
+            else { choose(fallback) }
+        }
         .onChange(of:ride.canSaveBike) { _,valid in
-            if valid, ride.bike == nil, !camera.positionedByUser, let p = ride.position { choose(p) }
+            if valid, ride.bike == nil, !camera.positionedByUser, let p = ride.position { choose(p,accuracy:ride.accuracy) }
         }
         .confirmationDialog(t("Back at the bikes? Resuming clears this parking pin.","Ви біля велосипедів? Позначку буде видалено."),isPresented:$confirm,titleVisibility:.visible) {
             Button(t("Resume cycling","Далі велосипедом")) { ride.panel = nil; ride.resumeCycling() }

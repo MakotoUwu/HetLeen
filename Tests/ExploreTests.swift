@@ -163,3 +163,39 @@ final class ExploreTests: XCTestCase {
         ride.pause()
     }
 }
+
+extension ExploreTests {
+    func testOfflineExploreUsesWalkingNetworkAndKeepsParkHighlights() throws {
+        let trail = try XCTUnwrap(ParkData.walk)
+        let origin = trail.at(240)
+        let bike = try XCTUnwrap(trail.points.first)
+        let nearby = WalkNearby.search(from:origin,bike:bike)
+        let parking = try XCTUnwrap(nearby.bike)
+        let graph = try BuilderGraph.load("Eeklo")
+        let start = try graph.snap(origin,mode:.walk,radius:40)
+        let end = try graph.snap(bike,mode:.walk,radius:40)
+        let path = try graph.route(from:start,to:end,mode:.walk,preference:.direct)
+        XCTAssertEqual(parking.path,path)
+        XCTAssertEqual(parking.meters,try Track(points:path).length,accuracy:0.01)
+        XCTAssertEqual(parking.minutes,Int(ceil(parking.meters / 75)))
+        XCTAssertEqual(nearby.places.map(\.meters),nearby.places.map(\.meters).sorted())
+        for landmark in [ParkLandmark.tower,.pond,.arboretum] {
+            let place = try XCTUnwrap(nearby.places.first { $0.title == landmark.name })
+            XCTAssertNotNil(place.path)
+            XCTAssertNotNil(place.minutes)
+        }
+        XCTAssertEqual(nearby.places.filter { $0.title == "De Bosserie" }.count,1)
+    }
+
+    func testNearbyFallsBackWithoutDrawingOrTimingAnUnknownPath() throws {
+        let origin = Geo(48.8,2.35)
+        let bike = Geo(48.801,2.35)
+        let nearby = WalkNearby.search(from:origin,bike:bike)
+        XCTAssertTrue(nearby.places.isEmpty)
+        let pin = try XCTUnwrap(nearby.bike)
+        XCTAssertNil(pin.path)
+        XCTAssertNil(pin.minutes)
+        XCTAssertEqual(pin.meters,origin.meters(to:bike),accuracy:0.01)
+        XCTAssertNil(WalkNearby.search(from:origin,bike:nil).bike)
+    }
+}

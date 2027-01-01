@@ -6,14 +6,13 @@ extension Ride {
         let foot = mode == .walking || restoredWalking || (previewing && walkMap)
         let needsFix = stale && !previewing
         let point = next
-        let metres = distanceText(max(0, point.meters-progress))
-        let time = clock(eta(point))
+        let metres = foot ? "" : distanceText(max(0, point.meters-progress))
         let target = foot ? t("Parked bikes","Велосипеди") : point.title
         let direct = bike.flatMap { b in actualPosition.map { distanceText($0.meters(to:b)) } }
         let detail = paused ? t("Open to resume","Відкрийте, щоб продовжити") :
             needsFix ? t("Waiting for GPS","Очікуємо GPS") :
             foot ? (bike == nil ? t("Set a parking pin","Позначте парковку") : t("Straight-line distance","Відстань по прямій")) :
-            (offRoute ? t("Off route","Поза маршрутом") : time + "  ·  " + km(remaining) + t(" left"," залишилось"))
+            (offRoute ? t("Off route","Поза маршрутом") : clock(eta(point)) + "  ·  " + km(remaining) + t(" left"," залишилось"))
         return .init(mode: paused ? t("Paused","Пауза") : foot ? t("Walking","Пішки") : t("Cycling","На велосипеді"),
                      icon: paused ? "pause.fill" : foot ? "figure.walk" : "bicycle",
                      destination:target, distance:needsFix || paused ? "—" : foot ? (direct ?? "—") : metres,

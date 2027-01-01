@@ -32,6 +32,7 @@ struct History: View {
     @Environment(\.modelContext) var context
     @State private var preparing = false
     @State private var memory: MemorySource?
+    @State private var action: RecordedAction?
     @Query(sort:\SavedRide.date,order:.reverse) var rides:[SavedRide]
     var body: some View {
         NavigationStack {
@@ -65,23 +66,24 @@ struct History: View {
                         }.buttonStyle(.borderless).accessibilityIdentifier("rideMemory")
                         if !ride.active {
                             Button {
-                                preparing = true
-                                let bytes = item.recording
-                                let name = String(((item.title ?? "Het Leen") + " · " + item.date.formatted(date:.abbreviated,time:.omitted)).prefix(100))
-                                Task {
-                                    defer { preparing = false }
-                                    do {
-                                        let trip = try await Task.detached { try Trip.fromGPX(bytes,title:name) }.value
-                                        guard !ride.active, TripInbox.shared.pending == nil else { return }
-                                        TripInbox.shared.pending = trip
-                                        ride.tab = 4
-                                    } catch { ride.message = error.localizedDescription }
-                                }
+                                let source = MemorySource(item)
+                                if source.walk != nil { action = RecordedAction(source:source, reuse:true) }
+                                else { reuse(source, source.bike) }
                             } label: {
                                 Label(t("Use as route","Створити маршрут"),systemImage:"point.topleft.down.to.point.bottomright.curvepath")
                             }.buttonStyle(.borderless).disabled(preparing).accessibilityIdentifier("rideToRoute")
                         }
-                        ShareLink(item:RideFile(data:item.recording),preview:SharePreview("GPX")){ Label(t("Export ride","Експорт поїздки")+" · GPX",systemImage:"square.and.arrow.up") }.buttonStyle(.borderless)
+                        if (item.walkingDistance ?? 0) > 0 {
+                            Button {
+                                action = RecordedAction(source:MemorySource(item), reuse:false)
+                            } label: {
+                                Label(t("Export GPX","Експорт GPX"),systemImage:"square.and.arrow.up")
+                            }.buttonStyle(.borderless).accessibilityIdentifier("rideExport")
+                        } else {
+                            ShareLink(item:RideFile(data:item.recording),preview:SharePreview("GPX")) {
+                                Label(t("Export ride","Експорт поїздки")+" · GPX",systemImage:"square.and.arrow.up")
+                            }.buttonStyle(.borderless).accessibilityIdentifier("rideExport")
+                        }
                     }.padding(.vertical,8)
                 }.onDelete { offsets in
                     for i in offsets { context.delete(rides[i]) }
@@ -90,7 +92,20 @@ struct History: View {
                 Section { GPXActions() }
             }.navigationTitle(t("Rides","Поїздки"))
                 .sheet(item:$memory) { MemoryView(source:$0) }
+                .sheet(item:$action) { request in
+                    RecordingOptions(request:request) { data in
+                        action = nil
+                        reuse(request.source, data)
+                    }
+                }
                 #if DEBUG && targetEnvironment(simulator)
+                .onReceive(NotificationCenter.default.publisher(for:Notification.Name("rideExportDemo"))) { notification in
+                    guard ride.tab == 3, let first = rides.first else { return }
+                    action = RecordedAction(source:MemorySource(first), reuse:notification.object as? Int == 1)
+                }
+                .onReceive(NotificationCenter.default.publisher(for:Notification.Name("rideExportClose"))) { _ in
+                    action = nil
+                }
                 .onReceive(NotificationCenter.default.publisher(for:Notification.Name("memoryDemo"))) { _ in
                     guard ride.tab == 3 else { return }
                     memory = .example()
@@ -99,6 +114,97 @@ struct History: View {
                 .toolbar { ToolbarItem(placement:.topBarTrailing) {
                     Button { ride.panel = .settings } label:{ Image(systemName:"gearshape") }
                 } }
+        }
+    }
+
+    private func reuse(_ source:MemorySource, _ data:Data) {
+        preparing = true
+        let name = String((source.title + " · " + source.date.formatted(date:.abbreviated,time:.omitted)).prefix(100))
+        Task {
+            defer { preparing = false }
+            do {
+                let trip = try await Task.detached { try Trip.fromGPX(data,title:name) }.value
+                guard !ride.active, TripInbox.shared.pending == nil else { return }
+                TripInbox.shared.pending = trip
+                ride.tab = 4
+            } catch { ride.message = error.localizedDescription }
+        }
+    }
+}
+
+private struct RecordedAction: Identifiable {
+    let source: MemorySource
+    let reuse: Bool
+    var id: UUID { source.id }
+}
+
+private struct RecordingOptions: View {
+    let request: RecordedAction
+    let onReuse: (Data) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var mixed: Data?
+    @State private var failure: String?
+    private var source: MemorySource { request.source }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    if let mixed {
+                        option(mixed, walking:true).accessibilityIdentifier("rideExportMixed")
+                    } else if let failure {
+                        Text(failure).font(.footnote).foregroundStyle(.secondary)
+                    } else { ProgressView(t("Preparing walks…","Готуємо прогулянки…")) }
+                    option(source.bike, walking:false).accessibilityIdentifier("rideExportCycling")
+                } header: {
+                    Text(source.title)
+                } footer: {
+                    Text(request.reuse
+                         ? t("Review the new route before saving. The original recording stays in Rides.",
+                             "Перегляньте новий маршрут перед збереженням. Запис залишиться в розділі «Поїздки».")
+                         : t("GPX includes recorded locations and times. Walks appear as separate tracks in the same file.",
+                             "GPX містить записані координати й час. Прогулянки зберігаються як окремі треки в тому ж файлі."))
+                }
+            }
+            .navigationTitle(request.reuse ? t("Use as route","Створити маршрут") : t("Export GPX","Експорт GPX"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                Button(t("Done","Готово")) { dismiss() }.accessibilityIdentifier("rideExportClose")
+            }
+        }
+        .presentationDetents([.medium,.large])
+        .task {
+            let recording = source
+            guard let walk = recording.walk else { failure = t("No recorded walks.","Немає записаних прогулянок."); return }
+            do {
+                let data = try await Task.detached(priority:.userInitiated) {
+                    try RecordedGPX.mixed(bike:recording.bike,walk:walk,title:recording.title)
+                }.value
+                if !Task.isCancelled { mixed = data }
+            } catch { failure = error.localizedDescription }
+        }
+    }
+
+    @ViewBuilder private func option(_ data:Data, walking:Bool) -> some View {
+        let title = walking ? t("Ride & walks","Вело й піші треки") : t("Cycling only","Лише велотрек")
+        let subtitle = km(source.bikeMeters) + (walking ? "  +  " + distanceText(source.walkMeters ?? 0) + t(" on foot"," пішки") : "")
+        let row = HStack(spacing:14) {
+            Image(systemName:walking ? "figure.walk" : "bicycle")
+                .font(.title3.weight(.medium))
+                .frame(width:40,height:40)
+                .background((walking ? Color.violet : Color.accent).opacity(0.11),in:RoundedRectangle(cornerRadius:12))
+                .foregroundStyle(walking ? Color.violet : Color.accent)
+            VStack(alignment:.leading,spacing:4) {
+                Text(title).font(.headline).foregroundStyle(Color.primary)
+                Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Image(systemName:request.reuse ? "chevron.right" : "square.and.arrow.up")
+        }.padding(.vertical,6).contentShape(Rectangle())
+        if request.reuse {
+            Button { onReuse(data) } label: { row }
+        } else {
+            ShareLink(item:RideFile(data:data),preview:SharePreview(title + " · GPX")) { row }
         }
     }
 }

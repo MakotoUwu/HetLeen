@@ -141,6 +141,96 @@ import QuartzCore
             await sleep(0.10)
         }
 
+        if sections == "quiet" {
+            let m = loop.stops[7].meters
+            start(at:m-310,walked:true)
+            await sleep(1.6)
+            await rideOn(m-310,m-250,frames:12,seconds:2.6)
+            fix(loop.at(m-250),0,0,1)
+            fix(loop.at(m-250),0,0,10)
+            await sleep(2.3)
+            ride.skipDiscovery(7)
+            await sleep(1.8)
+            ride.undoLastAction()
+            await sleep(2.0)
+            await rideOn(m-250,m-218,frames:10,seconds:1.8)
+        }
+        if (sections == "nearby" || sections == "return"), let trail = ParkData.walk {
+            let m = loop.stops[12].meters
+            start(at:m,walked:true)
+            await sleep(1.4)
+            ride.parkAndExplore()
+            await sleep(1.1)
+            for i in 1...20 {
+                let d = Double(i)*12
+                fix(trail.at(d),trail.bearing(d),1.4,9)
+                await sleep(0.11)
+            }
+            if sections == "nearby" {
+                await sleep(1)
+                ride.panel = .nearby
+                let result = await Task.detached { WalkNearby.search(from:trail.at(240),bike:loop.at(m)) }.value
+                await sleep(3.6)
+                if let place = result.places.first(where:{$0.title == ParkLandmark.pond.name}) ?? result.places.first {
+                    ride.showOnMap(place.point,walk:true)
+                    ride.nearbyDestination = place
+                }
+                await sleep(3.4)
+                ride.overview()
+                await sleep(1.4)
+            } else {
+                ride.retrace()
+                await sleep(1.3)
+                for i in (1...19).reversed() {
+                    fix(trail.at(Double(i)*12),180,1.4,9)
+                    await sleep(0.10)
+                }
+                time.addTimeInterval(12)
+                ride.receive(CLLocation(coordinate:loop.at(m).cl,altitude:10,horizontalAccuracy:26,
+                                        verticalAccuracy:4,course:0,speed:0,timestamp:time))
+                ride.now = time
+                await sleep(2.3)
+                fix(loop.at(m),0,0,6)
+                await sleep(1.9)
+                ride.resumeCycling()
+                await sleep(2.2)
+                ride.undoLastAction()
+                await sleep(2.0)
+            }
+        }
+        if sections == "export", let trail = ParkData.walk {
+            let split = loop.stops[12].meters
+            var day = Workout()
+            day.started = guideDate
+            day.distance = loop.length
+            day.moving = loop.length / 4
+            day.gain = 27
+            var foot = WalkLog()
+            foot.begin(at:nil,time:nil)
+            for m in stride(from:0.0,through:trail.length,by:8) {
+                _ = foot.record(trail.at(m),at:guideDate.addingTimeInterval(split/4 + 30 + m/1.3),
+                                accuracy:3,speed:1.3)
+            }
+            foot.end()
+            day.walks = foot
+            for i in loop.points.indices {
+                let m = loop.chain[i]
+                day.samples.append(Sample(point:loop.points[i],time:guideDate.addingTimeInterval(m/4 + (m > split ? 1800 : 0)),
+                                          elevation:nil,newSegment:i == 0 || (m > split && loop.chain[i-1] <= split)))
+            }
+            context.insert(SavedRide(day,end:guideDate.addingTimeInterval(day.moving+1800),title:"Het Leen"))
+            try? context.save()
+            ride.tab = 3
+            await sleep(2.4)
+            post("rideExportDemo")
+            await sleep(3.6)
+            post("rideExportClose")
+            await sleep(1.3)
+            post("rideExportDemo",1)
+            await sleep(3.2)
+            post("rideExportClose")
+            await sleep(0.9)
+        }
         if sections == "map" {
             await sleep(2)
             ride.showRoute()

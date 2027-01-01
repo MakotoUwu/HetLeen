@@ -133,3 +133,140 @@ final class WalkBreakTests: XCTestCase {
         XCTAssertEqual(trip.stops[2].id.uuidString, original)
     }
 }
+
+extension WalkBreakTests {
+    func testStandaloneGPSPinKeepsAccuracyAndLegacyPinIsStillReadable() throws {
+        var source = Workout(), copy = Workout()
+        source.parking = Geo(51.16,3.55)
+        source.parkingAccuracy = 17
+        copy.restoreParking(try XCTUnwrap(source.parkingValues))
+        XCTAssertEqual(copy.parking,source.parking)
+        XCTAssertEqual(copy.parkingAccuracy,17)
+        copy.restoreParking([51.15,3.54])
+        XCTAssertEqual(copy.parking,Geo(51.15,3.54))
+        XCTAssertNil(copy.parkingAccuracy)
+        XCTAssertEqual(copy.parkingValues,[51.15,3.54])
+    }
+
+    @MainActor func testBikeReturnUsesLiveAndParkingUncertainty() {
+        let file = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:file) }
+        let r = Ride(testFile:file)
+        r.position = r.track.at(220)
+        r.lastFix = Date()
+        r.accuracy = 4
+        r.setParking(r.track.at(225),uncertainty:22)
+        XCTAssertFalse(r.nearBike)
+        r.setParking(r.track.at(225),uncertainty:4)
+        XCTAssertTrue(r.nearBike)
+        let savedFix = r.lastFix
+        r.receive(CLLocation(coordinate:r.track.at(220).cl,altitude:0,horizontalAccuracy:70,
+                             verticalAccuracy:3,course:0,speed:0,timestamp:Date().addingTimeInterval(1)))
+        XCTAssertFalse(r.nearBike)
+        XCTAssertFalse(r.canSaveBike)
+        XCTAssertEqual(r.lastFix,savedFix)
+        r.receive(CLLocation(coordinate:r.track.at(220).cl,altitude:0,horizontalAccuracy:4,
+                             verticalAccuracy:3,course:0,speed:0,timestamp:Date().addingTimeInterval(2)))
+        XCTAssertTrue(r.nearBike)
+        r.accuracy = 19
+        XCTAssertFalse(r.nearBike)
+        XCTAssertEqual(r.bikeReturnTitle,t("Check the bike pin","Перевірте позначку"))
+        r.accuracy = 3
+        r.lastFix = Date().addingTimeInterval(-45)
+        XCTAssertFalse(r.nearBike)
+    }
+
+    @MainActor func testUndoRestoresRetracePinAndRideAfterCyclingFixes() throws {
+        let file = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:file) }
+        let ride = Ride(testFile:file)
+        var date = Date()
+        func send(_ meters:Double) {
+            date.addTimeInterval(6)
+            ride.receive(CLLocation(coordinate:ride.track.at(meters).cl,altitude:5,horizontalAccuracy:3,
+                                   verticalAccuracy:3,course:12,speed:1.4,timestamp:date))
+        }
+        ride.start()
+        send(390); send(400)
+        ride.parkAndExplore()
+        send(410); send(420)
+        ride.retrace()
+        let previous = ride.workout
+        ride.resumeCycling()
+        XCTAssertNotNil(ride.undoID)
+        send(430); send(440)
+        ride.receive(CLLocation(coordinate:ride.track.at(458).cl,altitude:5,horizontalAccuracy:31,
+                                verticalAccuracy:3,course:12,speed:1.4,timestamp:date.addingTimeInterval(6)))
+        ride.undoLastAction()
+        XCTAssertNil(ride.undoID)
+        XCTAssertTrue(ride.mode == .walking && ride.retracing && ride.walkMap)
+        XCTAssertEqual(ride.bike,previous.parking)
+        XCTAssertEqual(ride.workout.parkingAccuracy,3)
+        XCTAssertEqual(ride.workout.samples,previous.samples)
+        XCTAssertEqual(ride.workout.progress,previous.progress)
+        XCTAssertEqual(ride.workout.distance,previous.distance)
+        XCTAssertEqual(ride.walkSegments.last?.last,ride.track.at(440))
+        let recovered = Ride(testFile:file)
+        XCTAssertTrue(recovered.restoredWalking && recovered.retracing)
+        XCTAssertEqual(recovered.bike,ride.bike)
+        ride.resumeCycling()
+        ride.pause()
+        ride.undoLastAction()
+        XCTAssertTrue(ride.paused && !ride.walkMap && ride.undoID == nil)
+    }
+
+    @MainActor func testWalkingJournalKeepsAcceptedFixesAfterPartialWrite() throws {
+        let file = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let log = file.appendingPathExtension("walk")
+        defer {
+            try? FileManager.default.removeItem(at:file)
+            try? FileManager.default.removeItem(at:log)
+        }
+        let ride = Ride(testFile:file)
+        let zero = Date()
+        func send(_ m:Int, _ time:Int) {
+            ride.receive(CLLocation(coordinate:ride.track.at(Double(m)).cl,altitude:5,horizontalAccuracy:3,
+                                  verticalAccuracy:3,course:12,speed:1.3,timestamp:zero.addingTimeInterval(Double(time))))
+        }
+        ride.start()
+        for i in 0..<200 { send(500+i*8,i*6) }
+        ride.parkAndExplore()
+        let original = try Data(contentsOf:file)
+        for i in 0..<60 { send(2100+i*8,1200+i*6+(i>27 ? 80 : 0)) }
+        ride.waitForPendingBackups()
+        XCTAssertEqual(try Data(contentsOf:file),original)
+        var lines = try Data(contentsOf:log)
+        XCTAssertLessThan(lines.count,original.count)
+        XCTAssertEqual(lines.split(separator:10).count,60)
+        lines.append(Data("{incomplete".utf8))
+        try lines.write(to:log)
+        let restored = Ride(testFile:file)
+        XCTAssertTrue(restored.restoredWalking && restored.paused)
+        XCTAssertEqual(restored.walkSegments,ride.walkSegments)
+        XCTAssertEqual(restored.walkDistance,ride.walkDistance,accuracy:0.01)
+        restored.persist()
+        XCTAssertFalse(FileManager.default.fileExists(atPath:log.path))
+        // Simulate a crash between replacing the base and removing the log.
+        try lines.write(to:log)
+        let twice = Ride(testFile:file)
+        XCTAssertEqual(twice.walkSegments,ride.walkSegments)
+        XCTAssertEqual(twice.walkDistance,ride.walkDistance,accuracy:0.01)
+    }
+
+    @MainActor func testPhotoCardAndSkipUndoStaySeparateFromVisits() {
+        let ride = Ride(testFile:URL.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        ride.navigator.discover = true
+        ride.preview()
+        ride.previewMeters = ride.track.stops[7].meters - 275
+        XCTAssertTrue(ride.compactDiscovery)
+        ride.pause()
+        XCTAssertFalse(ride.compactDiscovery)
+        ride.skipDiscovery(7)
+        XCTAssertNotNil(ride.undoID)
+        XCTAssertNil(ride.upcomingDiscovery)
+        ride.undoLastAction()
+        XCTAssertEqual(ride.upcomingDiscovery?.id,7)
+        XCTAssertFalse(ride.visited.contains(7))
+        XCTAssertNil(ride.undoID)
+    }
+}

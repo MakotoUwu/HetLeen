@@ -247,7 +247,7 @@ extension Ride {
         return TurnCue(distance:bend.meters,right:bend.right,street:street)
     }
     var upcomingDiscovery: Checkpoint? {
-        guard navigator.discover, active, !walkMap, !paused, !stale, !offRoute, accessDistance == nil else { return nil }
+        guard navigator.discover, active, !walkMap, !restoredWalking, !stale, !offRoute, accessDistance == nil else { return nil }
         return track.stops.first {
             let delta = $0.meters - progress
             guard delta > 45, delta <= 400, !navigator.dismissed.contains($0.id), !visited.contains($0.id) else { return false }
@@ -255,6 +255,7 @@ extension Ride {
             return $0.highlight
         }
     }
+    var compactDiscovery: Bool { !paused && !autoStopped && (previewing || speed >= 2.5) }
 }
 
 struct NavigationAccessory: View {
