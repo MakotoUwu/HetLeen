@@ -139,6 +139,70 @@ final class RideTests: XCTestCase {
 }
 
 extension RideTests {
+    @MainActor func testMapLaunchAndRouteInspectionStayIdle() {
+        let file = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:file) }
+        let ride = Ride(testFile:file)
+        XCTAssertTrue(ride.browsing)
+        ride.frame(ParkData.rental)
+        XCTAssertTrue(ride.browsing)
+        ride.showRoute()
+        XCTAssertFalse(ride.browsing)
+        XCTAssertFalse(ride.active || ride.follow || ride.isLocating)
+        ride.browseMap()
+        XCTAssertTrue(ride.browsing)
+        let stop = Track.loop.stops[3].point
+        ride.showOnMap(stop)
+        XCTAssertFalse(ride.browsing)
+        XCTAssertEqual(ride.focusPoint,stop)
+        ride.browseMap()
+        ride.walk()
+        XCTAssertTrue(ride.walkMap && !ride.browsing)
+        ride.returnToRide()
+        XCTAssertFalse(ride.browsing)
+        XCTAssertFalse(ride.active)
+        XCTAssertFalse(FileManager.default.fileExists(atPath:file.path))
+    }
+
+    @MainActor func testMapDoesNotReplacePreviewOrRecoveredRide() {
+        let file = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:file) }
+        let preview = Ride(testFile:file)
+        preview.preview()
+        preview.browseMap()
+        XCTAssertTrue(preview.previewing && preview.follow && !preview.browsing)
+
+        let live = Ride(testFile:file)
+        live.start()
+        live.browseMap()
+        XCTAssertTrue(live.mode == .live && live.follow && !live.browsing)
+        live.pause()
+        let recovered = Ride(testFile:file)
+        XCTAssertTrue(recovered.paused && !recovered.browsing)
+        recovered.browseMap()
+        XCTAssertTrue(recovered.paused && !recovered.browsing)
+    }
+
+    @MainActor func testBrowsingLocationRespectsAllOfflineMaps() throws {
+        let packs = MapPack.all()
+        let manager = CLLocationManager()
+        for name in ["Gent","Mechelen","Eeklo","Unavailable"] {
+            let ride = Ride(testFile:URL.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+            let center = packs.first { $0.name == name }?.center ?? Geo(48,2)
+            let fix = CLLocation(coordinate:center.cl,altitude:0,horizontalAccuracy:4,verticalAccuracy:5,timestamp:Date())
+            ride.locationManager(manager,didUpdateLocations:[fix])
+            XCTAssertTrue(ride.browsing)
+            XCTAssertTrue(ride.workout.samples.isEmpty)
+            if name == "Unavailable" {
+                XCTAssertNil(ride.focusPoint)
+                XCTAssertNotNil(ride.message)
+            } else {
+                XCTAssertEqual(ride.focusPoint,center)
+                XCTAssertNil(ride.message)
+            }
+        }
+    }
+
     @MainActor func testLunchInspectionKeepsCyclingUntilExplicitWalk() throws {
         let file = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at:file) }
@@ -319,8 +383,13 @@ extension RideTests {
         let trip = try Trip(title: "Our day", track: track, stops: [stop], departure: 540, pace: 18)
         var ride = Ride(testFile: file)
         ride.selectTrip(trip)
+        XCTAssertFalse(ride.browsing)
         XCTAssertEqual(ride.eta(ride.track.stops[2]), trip.finish)
         ride = Ride(testFile: file)
+        XCTAssertTrue(ride.browsing)
+        XCTAssertEqual(Atlas.browseCenter(ride,packs:MapPack.all()),Track.loop.points.first)
+        ride.showRoute()
+        XCTAssertFalse(ride.browsing)
         XCTAssertEqual(ride.trip?.id, trip.id)
         XCTAssertEqual(ride.pace, 18)
         ride.start()
@@ -350,6 +419,7 @@ extension RideTests {
 
         ride = Ride(testFile: file)
         XCTAssertTrue(ride.paused && ride.restoredWalking)
+        XCTAssertFalse(ride.browsing)
         XCTAssertEqual(ride.walkStopID, 1)
         XCTAssertEqual(ride.walkTrack?.points, walk.points)
         XCTAssertEqual(ride.visited, [0, 1])

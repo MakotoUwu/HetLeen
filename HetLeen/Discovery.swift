@@ -14,8 +14,8 @@ struct DiscoveryCard: View {
                     Group {
                         if let trip = ride.trip {
                             let info = trip.stops[stop.id]
-                            if let data = info.photo, let image = UIImage(data:data) {
-                                Image(uiImage:image).resizable().scaledToFill()
+                            if let data = info.photo {
+                                StopThumbnail(data:data)
                             } else {
                                 Image(systemName:info.typeIcon).font(.title).frame(width:68,height:68)
                                     .background(Color.accent.opacity(0.1))

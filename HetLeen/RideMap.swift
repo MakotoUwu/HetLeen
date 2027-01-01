@@ -14,6 +14,9 @@ struct RideMap: View {
     @AppStorage("amenities") var amenities = true
     @AppStorage("locked") var locked = false
     @AppStorage("packVersion") var version = 0
+    @AppStorage("suggestRide") private var suggestRide = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private let segmentWidth: CGFloat = 86
     @State private var zoom = 0
     @State private var browsingTilt = false
     var mode: ViewMode {
@@ -26,10 +29,12 @@ struct RideMap: View {
             ZStack {
                 VectorMap(ride:ride,
                     style:VectorStyle(theme:theme,networks:networks,surfaces:surfaces,
-                                      trails:trails || ride.walkMap,amenities:amenities,version:version,highways:highways),
+                                      trails:true,amenities:amenities,version:version,highways:highways),
                     mode:mode, pitch:pitch,autoZoom:autoZoom,locked:locked,zoom:zoom,reset:ride.resetMap,
-                    walking:ride.walkMap,progress:ride.progress,position:ride.actualPosition,heading:ride.direction,
-                    northUp:ride.northUp,following:ride.follow,parking:ride.bike,visited:ride.visited,tripID:ride.trip?.id,
+                    browsing:ride.browsing,walking:ride.walkMap,showTrails:trails || ride.walkMap,
+                    reduceMotion:reduceMotion,progress:ride.progress,position:ride.actualPosition,heading:ride.direction,
+                    northUp:ride.northUp,following:ride.follow,parking:ride.bike,visited:ride.visited,
+                    routeRevision:ride.routeRevision,walkStopID:ride.walkStopID,
                     trailVersion:ride.trailVersion,saver:ride.navigator.saver,rejoinRevision:ride.navigator.rejoinRevision,
                     onPitch:{ angle in
                         guard !locked else { return }
@@ -40,6 +45,8 @@ struct RideMap: View {
                         if ride.follow && !ride.walkMap { viewMode = tilted ? .perspective : .ahead }
                     })
                 controls(top:max(topInset,reader.safeAreaInsets.top))
+                    .animation(reduceMotion ? nil : .smooth(duration:0.32),value:ride.walkMap)
+                    .animation(reduceMotion ? nil : .smooth(duration:0.30),value:ride.browsing)
             }.frame(width:reader.size.width,height:reader.size.height).clipped()
              .onChange(of:ride.follow) { wasFollowing, isFollowing in
                  if wasFollowing && !isFollowing && !ride.walkMap && ride.focusPoint == nil { browsingTilt = viewMode == .perspective }
@@ -50,31 +57,59 @@ struct RideMap: View {
     private func button(_ symbol: String,_ name:String,_ action:@escaping ()->Void) -> some View {
         Button(action:action) { Disk(symbol:symbol,label:name) }.buttonStyle(.plain)
     }
+    private func modeLabel(_ walking: Bool) -> some View {
+        Label(walking ? t("Walk","Пішки") : t("Ride","Вело"),systemImage:walking ? "figure.walk" : "bicycle")
+            .font(.system(size:14,weight:.bold,design:.rounded))
+            .labelStyle(TightLabel()).lineLimit(1).minimumScaleFactor(0.85)
+            .frame(width:segmentWidth,height:36)
+    }
+    private var modePicker: some View {
+        HStack(spacing:0) {
+            ForEach([false,true],id:\.self) { walk in
+                Button {
+                    guard ride.walkMap != walk else { return }
+                    if walk { ride.walk() }
+                    else if ride.mode == .walking { ride.panel = .parking }
+                    else { ride.returnToRide() }
+                } label:{
+                    modeLabel(walk).foregroundStyle(.secondary)
+                        .contentShape(Rectangle().inset(by:-4))
+                }.buttonStyle(.plain)
+                 .accessibilityAddTraits(ride.walkMap == walk ? .isSelected : [])
+                 .accessibilityIdentifier(walk ? "walkMode" : "rideMode")
+            }
+        }
+        .overlay {
+            // Keep the text fixed. A single moving mask reveals white ink
+            // exactly where the green selection passes under either label.
+            HStack(spacing:0) { modeLabel(false); modeLabel(true) }
+                .foregroundStyle(.white).background(Color.pine)
+                .mask(alignment:.leading) {
+                    Capsule().frame(width:segmentWidth)
+                        .offset(x:ride.walkMap ? segmentWidth : 0)
+                }
+                .allowsHitTesting(false).accessibilityHidden(true)
+        }
+        .padding(4).background(Color(uiColor:.systemBackground),in:.capsule)
+        .shadow(color:.black.opacity(0.12),radius:6,y:2)
+    }
     @ViewBuilder func controls(top: Double) -> some View {
         VStack {
             HStack(alignment:.top) {
                 if ride.active && !ride.walkMap {
                     Guidance().padding(.trailing,3)
-                } else {
-                    Button { ride.panel = .settings } label: {
-                        Disk(symbol:"slider.horizontal.3",label:t("Map settings","Налаштування"))
-                    }.buttonStyle(.plain).accessibilityIdentifier("settings")
+                } else if ride.browsing {
+                    settings
                     Spacer()
-                    HStack(spacing:1) {
-                        ForEach([false,true],id:\.self) { walk in
-                            Button {
-                                if walk { ride.walk() }
-                                else if ride.mode == .walking { ride.panel = .parking } else { ride.returnToRide() }
-                            } label:{
-                                Label(walk ? t("Walk","Пішки") : t("Ride","Вело"),systemImage:walk ? "figure.walk" : "bicycle")
-                                    .font(.system(size:14,weight:.bold,design:.rounded))
-                                    .labelStyle(TightLabel()).padding(.horizontal,13).frame(height:36)
-                                    .foregroundStyle(ride.walkMap == walk ? Color.white : Color.secondary)
-                                    .background(ride.walkMap == walk ? Color.pine : Color.clear,in:.capsule)
-                            }.buttonStyle(.plain).accessibilityIdentifier(walk ? "walkMode" : "rideMode")
-                        }
-                    }.padding(4).background(Color(uiColor:.systemBackground),in:.capsule)
-                        .shadow(color:.black.opacity(0.12),radius:6,y:2)
+                } else {
+                    if ride.active {
+                        settings
+                    } else {
+                        button("xmark",t("Close route","Закрити маршрут")) { ride.browseMap() }
+                            .accessibilityIdentifier("closeRoute")
+                    }
+                    Spacer()
+                    modePicker
                     Spacer()
                 }
                 Button {
@@ -91,8 +126,8 @@ struct RideMap: View {
             Spacer(minLength:2)
             HStack(alignment:.bottom) {
                 VStack(alignment:.leading,spacing:10) {
+                    if !ride.browsing && !(ride.active && ride.walkMap) { settings }
                     if ride.active && !ride.walkMap {
-                        button("slider.horizontal.3",t("Map settings","Налаштування")) { ride.panel = .settings }
                         Button { ride.northUp.toggle() } label: {
                             Disk(symbol:"location.north.fill",label:t("North up","Північ вгорі"),selected:ride.northUp)
                                 .rotationEffect(.degrees(ride.northUp ? 0 : -ride.direction))
@@ -104,8 +139,10 @@ struct RideMap: View {
                     }
                     button("square.3.layers.3d",t("Map & layers","Карта та шари")) { ride.panel = .maps }
                         .accessibilityIdentifier("layers")
-                    button("arrow.up.left.and.arrow.down.right",t("Full route","Увесь маршрут")) { ride.overview() }
-                        .accessibilityIdentifier("overview")
+                    if !ride.browsing {
+                        button("arrow.up.left.and.arrow.down.right",t("Full route","Увесь маршрут")) { ride.overview() }
+                            .accessibilityIdentifier("overview")
+                    }
                     Button { ride.panel = .sources } label: {
                         Text("© OpenStreetMap").font(.system(size:10,weight:.semibold)).foregroundStyle(.primary)
                             .padding(.horizontal,6).padding(.vertical,4).background(.regularMaterial,in:.capsule)
@@ -125,7 +162,7 @@ struct RideMap: View {
                         }.buttonStyle(.plain).accessibilityIdentifier("quickWalk")
                     } else if ride.previewing && !ride.walkMap {
                         button("figure.walk",t("Switch to walking","Перейти до прогулянки")) { ride.walk() }.accessibilityIdentifier("quickWalk")
-                    } else if !ride.active && !ride.walkMap {
+                    } else if !ride.active && !ride.walkMap && !ride.browsing {
                         button("folder",t("My routes","Мої маршрути")) { ride.tab = 4 }.accessibilityIdentifier("trips")
                     }
                     HStack(spacing:10) {
@@ -143,11 +180,55 @@ struct RideMap: View {
                             ride.follow = true; ride.resetMap = UUID()
                         } else { ride.locate() }
                     } label: { Disk(symbol:ride.follow ? "location.fill" : "location", label:t("My location","Моє місце"),selected:ride.follow) }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.plain).accessibilityIdentifier("locate")
                     }
                 }
             }
-        }.padding(.horizontal,15).padding(.top,max(10,top+6)).padding(.bottom,43)
+            if ride.browsing && suggestRide {
+                suggestion.padding(.top,6)
+                    .transition(.move(edge:.bottom).combined(with:.opacity))
+            }
+        }.padding(.horizontal,15).padding(.top,max(10,top+6)).padding(.bottom,ride.browsing ? 15 : 43)
+    }
+
+    private var settings: some View {
+        button("slider.horizontal.3",t("Map settings","Налаштування")) { ride.panel = .settings }
+            .accessibilityIdentifier("settings")
+    }
+
+    private var suggestion: some View {
+        HStack(spacing:0) {
+            Button { ride.showRoute() } label: {
+                HStack(spacing:12) {
+                    if ride.trip == nil {
+                        Photo(key:"park").frame(width:48,height:48).clipShape(RoundedRectangle(cornerRadius:14))
+                    } else {
+                        Image(systemName:"bicycle").font(.title3.bold()).foregroundStyle(Color.accent)
+                            .frame(width:48,height:48).background(Color.accent.opacity(0.1),in:RoundedRectangle(cornerRadius:14))
+                    }
+                    VStack(alignment:.leading,spacing:3) {
+                        Text(ride.trip?.title ?? "Het Leen")
+                            .font(.system(.headline,design:.rounded)).foregroundStyle(.primary)
+                        Text((ride.trip == nil ? t("Suggested ride","Пропонуємо маршрут") : t("Last route","Останній маршрут"))
+                             + " · " + km(ride.track.length))
+                            .font(.subheadline).foregroundStyle(.secondary).minimumScaleFactor(0.78)
+                    }.lineLimit(1)
+                    Spacer(minLength:0)
+                    Image(systemName:"chevron.right").font(.subheadline.bold()).foregroundStyle(Color.accent)
+                }.padding(.trailing,12).contentShape(Rectangle())
+            }.accessibilityIdentifier("openSuggestion")
+            Divider().frame(height:26)
+            Button {
+                withAnimation(reduceMotion ? nil : .snappy) { suggestRide = false }
+            } label: {
+                Image(systemName:"xmark").font(.subheadline.bold()).foregroundStyle(.secondary)
+                    .frame(width:44,height:48).contentShape(Rectangle())
+            }.accessibilityLabel(t("Hide ride suggestions","Приховати пропозиції маршрутів"))
+             .accessibilityIdentifier("hideSuggestion")
+        }.buttonStyle(.plain)
+         .padding(.vertical,10).padding(.leading,10).padding(.trailing,7)
+         .background(Color(uiColor:.systemBackground),in:RoundedRectangle(cornerRadius:23))
+         .shadow(color:.black.opacity(0.14),radius:8,y:3)
     }
 }
 struct TightLabel: LabelStyle {

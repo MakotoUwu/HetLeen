@@ -2,7 +2,7 @@
 
 # Het Leen
 
-**[Download the iPhone app · v1.3](https://github.com/MakotoUwu/HetLeen/releases/download/v1.3/HetLeen-1.3-unsigned.ipa)** &nbsp; · &nbsp; [Install with Sideloadly](docs/releases/1.3.md) &nbsp; · &nbsp; [Release and checksum](https://github.com/MakotoUwu/HetLeen/releases/tag/v1.3)
+**[Download the iPhone app · v1.4](https://github.com/MakotoUwu/HetLeen/releases/download/v1.4/HetLeen-1.4-unsigned.ipa)** &nbsp; · &nbsp; [Install with Sideloadly](docs/releases/1.4.md) &nbsp; · &nbsp; [Release and checksum](https://github.com/MakotoUwu/HetLeen/releases/tag/v1.4)
 
 Requires iOS 18 or later. Sign the unsigned IPA with your Apple Account on a Mac or Windows PC. A free account needs a refresh every seven days. You can skip Xcode when using [Sideloadly](https://sideloadly.io/faq).
 
@@ -14,9 +14,9 @@ The built-in guide pairs a **23.4 km cycling loop** in East Flanders with a **1.
 
 ![Three iPhone screens showing the riding view, a photo guide to Beirtjesbrug and the purple walking route through the forest.](docs/images/views.jpg)
 
-**Watch the app in action** &nbsp; [Park & Explore · 19 s](docs/demos/1.3/05-Park-and-explore.mp4) &nbsp; · &nbsp; [Two-finger tilt · 12 s](docs/demos/06-Map-tilt.mp4) &nbsp; · &nbsp; [All 15 clips](docs/demos/README.md)
+**Watch the app in action** &nbsp; [Map, Ride and Walk · 12 s](docs/demos/1.4/Map-and-Walk.mp4) &nbsp; · &nbsp; [Park & Explore · 19 s](docs/demos/1.3/05-Park-and-explore.mp4) &nbsp; · &nbsp; [Two-finger tilt · 12 s](docs/demos/06-Map-tilt.mp4) &nbsp; · &nbsp; [All 16 clips](docs/demos/README.md)
 
-## A ride with friends in 1.3
+## A ride with friends
 
 Start with **Routes → Build a route**. Pick **Eeklo**, **Gent** or **Mechelen** and tap the map to place stops. Drag a pin to change the route. **Quiet** favours paths and smaller streets, **Scenic** favours signed routes and **Direct** looks for the shortest connection. Tap **Add walk here**, choose places to visit on foot and tap **Back to ride**. The walking loop returns to the bike. Use **Close loop** if you want to cycle back to the start too.
 
@@ -34,9 +34,11 @@ Planning works offline within one included region at a time. Extra PMTiles files
 
 ## Try the walk
 
+Het Leen opens on the map. Tap the suggested ride or your last route to see its stops. Tap **×** on the suggestion to hide it on future launches. Bring it back in **Map settings → Suggest a ride on the map**. An unfinished recording reopens paused.
+
 Try the original Het Leen route in the simulator. Preview runs without GPS and leaves your ride history untouched.
 
-1. Open **Map → Preview**. Drag the slider to about **21.7 km**, near junction 57.
+1. Open **Routes → Het Leen → Preview**. Drag the slider to about **21.7 km**, near junction 57.
 2. Tap the walking figure, or open **Ride stats → Walk at 57**. The purple line leads through the park. Tap **Pond** for a photo and a short walking guide.
 3. Close the guide and tap **Ride → Resume**. The cycling preview continues from the same distance.
 

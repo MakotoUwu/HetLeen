@@ -180,7 +180,7 @@ struct TripsView: View {
                 HStack(spacing:14) {
                     Photo(key:"park").frame(width:82,height:82).clipShape(RoundedRectangle(cornerRadius:18))
                     VStack(alignment:.leading,spacing:6) {
-                        title("Het Leen", active:ride.trip == nil)
+                        title("Het Leen", active:!ride.browsing && ride.trip == nil)
                         stats(Track.loop.length, ride.plan.walkMinutes > 0 ? ParkData.walk?.length ?? 0 : 0,
                               ride.plan.walkMinutes > 0 ? 1 : 0)
                         Label("Eeklo   ·   " + duration(ride.plan.finish-ride.plan.departure),systemImage:"clock")
@@ -227,7 +227,7 @@ struct TripsView: View {
                 HStack(spacing:12) {
                     RouteThumbnail(outline:row.outline)
                     VStack(alignment:.leading,spacing:6) {
-                        title(row.title,active:ride.trip?.id == row.id)
+                        title(row.title,active:!ride.browsing && ride.trip?.id == row.id)
                         if row.length > 0 {
                             stats(row.length,row.walkLength,row.walkCount)
                             HStack(spacing:10) {
@@ -292,6 +292,7 @@ struct TripsView: View {
             if entry.id == ride.trip?.id {
                 ride.selectTrip(nil)
                 guard ride.trip == nil else { throw TripIssue.storage }
+                ride.browseMap()
                 ride.tab = 4
             }
             try TripLibrary.remove(entry.id)

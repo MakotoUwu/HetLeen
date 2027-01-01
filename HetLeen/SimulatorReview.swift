@@ -2,6 +2,7 @@
 import SwiftUI
 import SwiftData
 import CoreLocation
+import QuartzCore
 
 /// Runs real views and the normal location pipeline against an isolated, in-memory ride.
 @MainActor enum SimulatorReview {
@@ -19,12 +20,82 @@ import CoreLocation
         NotificationCenter.default.post(name:Notification.Name(name),object:value)
     }
 
+    // Only sample the requested map state. An old frame can arrive between
+    // asking SwiftUI to switch and Atlas applying the new configuration.
+    private struct Leg: Encodable {
+        let walking: Bool
+        var framesMS = [Double]()
+        var styleLoadsMS = [Double]()
+    }
+    private static var current: Leg?
+    private static var startTime = 0.0
+    static func mapFrame(walking:Bool) {
+        guard current?.walking == walking else { return }
+        current?.framesMS.append((CACurrentMediaTime() - startTime) * 1000)
+    }
+    static func styleLoaded() {
+        guard current != nil else { return }
+        current?.styleLoadsMS.append((CACurrentMediaTime() - startTime) * 1000)
+    }
+    private struct Stats: Encodable {
+        let count: Int
+        let median, p95, worst: Double?
+        init(_ times:[Double]) {
+            let sorted = times.sorted()
+            count = sorted.count
+            median = sorted.isEmpty ? nil : (sorted[(count - 1)/2] + sorted[count/2]) / 2
+            p95 = sorted.isEmpty ? nil : sorted[Int(ceil(0.95 * Double(count))) - 1]
+            worst = sorted.last
+        }
+    }
+    private struct MotionReport: Encodable {
+        let legs: [Leg]
+        let firstFrameMS, frameGapsMS: Stats
+        let styleLoads: Int
+    }
+    private static func measureSwitches(_ ride: Ride) async {
+        ride.showRoute()
+        await sleep(1.3)
+        var legs = [Leg]()
+        defer { current = nil }
+        for _ in 0..<4 {
+            for walking in [true,false] {
+                guard !Task.isCancelled else { return }
+                current = Leg(walking:walking)
+                startTime = CACurrentMediaTime()
+                if walking { ride.walk() } else { ride.returnToRide() }
+                await sleep(1.3)
+                if let current { legs.append(current) }
+                current = nil
+            }
+        }
+        guard !Task.isCancelled else { return }
+        // MapLibre can stop redrawing a stationary scene. Never count time
+        // between two legs as a frame gap or infer display FPS from callbacks.
+        let gaps = legs.flatMap { leg in
+            zip(leg.framesMS,leg.framesMS.dropFirst()).map { before,after in after - before }
+        }
+        let report = MotionReport(legs:legs,firstFrameMS:Stats(legs.compactMap { $0.framesMS.first }),
+                                  frameGapsMS:Stats(gaps),styleLoads:legs.reduce(0) { $0 + $1.styleLoadsMS.count })
+        do {
+            let data = try JSONEncoder().encode(report)
+            try data.write(to:directory.appendingPathComponent("motion.json"),options:.atomic)
+            if legs.contains(where:{ $0.framesMS.isEmpty }) { mark("missing-frames") }
+        } catch { mark("failed-motion") }
+    }
+
     static func run(_ ride:Ride,_ context:ModelContext) async {
         guard !sections.isEmpty else { return }
         let defaults = UserDefaults.standard
-        let keys = ["theme","camera","pitch","surfaces","locked","liveActivity","plan","rideSaver","voiceTurns","hapticTurns","discover"]
+        let keys = ["theme","camera","pitch","surfaces","locked","liveActivity","plan","rideSaver","voiceTurns","hapticTurns","discover",
+                    "suggestRide","trails","highways","networks","amenities"]
         let original = keys.map { defaults.object(forKey:$0) }
         defer { for (k,v) in zip(keys,original) { defaults.set(v,forKey:k) } }
+        if sections == "map" || sections == "motion" {
+            defaults.set(MapTheme.explore.rawValue,forKey:"theme")
+            for key in ["suggestRide","highways","networks","amenities"] { defaults.set(true,forKey:key) }
+            for key in ["trails","surfaces"] { defaults.set(false,forKey:key) }
+        }
         defaults.set("perspective",forKey:"camera")
         defaults.set(false,forKey:"liveActivity")
         defaults.set(false,forKey:"locked")
@@ -59,12 +130,30 @@ import CoreLocation
             }
         }
         await sleep(3)
+        if sections == "motion" {
+            await measureSwitches(ride)
+            if !Task.isCancelled { mark("done") }
+            return
+        }
         mark("ready")
         while !FileManager.default.fileExists(atPath:directory.appendingPathComponent("clip-go").path) {
             if Task.isCancelled { return }
             await sleep(0.10)
         }
 
+        if sections == "map" {
+            await sleep(2)
+            ride.showRoute()
+            await sleep(2)
+            ride.walk()
+            await sleep(2)
+            ride.returnToRide()
+            await sleep(2)
+            ride.browseMap()
+            await sleep(2)
+            withAnimation(.snappy) { defaults.set(false,forKey:"suggestRide") }
+            await sleep(2)
+        }
         if sections.contains("1") {
             ride.tab = 4
             await sleep(1)

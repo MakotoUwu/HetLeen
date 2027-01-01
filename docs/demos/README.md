@@ -2,7 +2,11 @@
 
 [Het Leen](../../README.md) · [Українською](../uk.md) · [Map data and photo credits](../../SOURCES.md)
 
-## New in 1.3
+## New in 1.4
+
+[Map, Ride and Walk · 12 s](1.4/Map-and-Walk.mp4) — Open the map, choose the suggested route and switch to the forest walk. Return to the ride, close the route and dismiss the suggestion. Recorded in the iPhone simulator at normal speed.
+
+## From 1.3
 
 Start with **Park & Explore** to see what happens to the bike computer while you walk. The clips use simulated GPS and example trips. All videos are silent.
 

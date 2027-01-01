@@ -17,4 +17,22 @@ The executable reports the median of five runs per fixture in microseconds per l
 
 Measured in the macOS build VM with optimized Swift. Both checksums matched. The unit suite also checks individual fixes against an exhaustive search including repeated crossings and recording gaps. The benchmark excludes parsing, indexing, UI, screen power and the GPS sensor. Timings will vary. Measure battery impact on a phone over comparable rides.
 
-The map keeps its existing camera durations and preview cadence. It caches arrow anchors between zoom steps and skips projection for offscreen anchors. The preview task sleeps when paused, hidden or covered by an in-app panel, and the UI clock stops in the background. Core Location continues delivering ride updates while the screen is locked.
+The map caches arrow anchors between zoom steps and skips projection for offscreen anchors. The preview task sleeps when paused, hidden or covered by an in-app panel, and the UI clock stops in the background. Core Location continues delivering ride updates while the screen is locked.
+
+## Ride and Walk transitions
+
+Use a dedicated iPhone simulator with a Debug build. The review harness creates an isolated ride and requires no GPS access. Pass `-ReviewSections motion` in Xcode or run the commands below with a single booted simulator. Change the identifier if you used a custom bundle ID.
+
+```sh
+bundle=com.example.HetLeen
+xcrun simctl launch --terminate-running-process booted "$bundle" -AppleLanguages '(en)' -isolatedTrips -ReviewSections motion
+container=$(xcrun simctl get_app_container booted "$bundle" data)
+```
+
+After the eight switches finish, open the newly written `$container/Documents/motion.json`. Check the file's modification date on repeat runs. Use the same simulator, region, language, map settings and accessibility options for both builds. Run each three times with screen recording off. Keep first switches in the results.
+
+- `styleLoads` counts completed basemap style loads while switching. Expect zero when staying within the same region.
+- `firstFrameMS` measures the time between a mode request and the first MapLibre frame callback with the new mode. Verify that its count is eight. The frame can still be loading tiles.
+- `frameGapsMS` describes intervals between callbacks during each leg. MapLibre can stop drawing a stationary scene. Inspect the individual `legs` alongside a separate recording before drawing conclusions about visual smoothness.
+
+These measurements exclude touch delivery and do not establish device frame rate, power usage or GPS behavior. Verify those on an iPhone. In Xcode, run `GuideUITests/testRideWalkRoundTripAndPreview` to check that switching back preserves the paused preview's position.

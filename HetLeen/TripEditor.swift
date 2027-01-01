@@ -42,13 +42,34 @@ struct TripPreviewMap: View {
     }
 }
 
+// Keep decoding off the main thread. The same stop can redraw ten times a
+// second in Preview, but its thumbnail only needs work when the photo changes.
+struct StopThumbnail: View {
+    let data: Data
+    @State private var image: UIImage?
+    var body: some View {
+        ZStack {
+            if let image { Image(uiImage:image).resizable().scaledToFill() }
+            else { Color.accent.opacity(0.09).overlay { Image(systemName:"camera.fill") } }
+        }
+        .task(id:data) {
+            image = nil
+            let source = data
+            let thumb = await Task.detached(priority:.utility) {
+                UIImage(data:source)?.preparingThumbnail(of:CGSize(width:256,height:256))
+            }.value
+            if !Task.isCancelled { image = thumb }
+        }
+    }
+}
+
 struct TripStopCell: View {
     let stop: TripStop
     let time: String
     var body: some View {
         HStack(spacing:12) {
-            if let photo = stop.photo, let image = UIImage(data:photo) {
-                Image(uiImage:image).resizable().scaledToFill().frame(width:52,height:52)
+            if let photo = stop.photo {
+                StopThumbnail(data:photo).frame(width:52,height:52)
                     .clipShape(RoundedRectangle(cornerRadius:12))
             } else {
                 Image(systemName:stop.typeIcon).font(.headline)

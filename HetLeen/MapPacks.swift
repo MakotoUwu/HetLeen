@@ -215,9 +215,13 @@ struct PacksView: View {
                 }
             } header: { Text(t("Available offline","Доступні офлайн")) }
             footer: {
-                Text(MapPack.covers(ride.track, walks:ride.trip?.stops.compactMap(\.walk) ?? [ParkData.walk].compactMap { $0 }, in:packs)
-                     ? t("Ride and walking tracks fall within a saved map’s bounds.","Велотрек і прогулянки в межах збереженої карти.")
-                     : t("Outside these areas you’ll see the GPX without street detail.","Поза цими ділянками видно лише GPX без деталей вулиць."))
+                if ride.browsing {
+                    Text(t("Tap a region to explore its map offline.","Торкніться регіону, щоб переглянути його карту офлайн."))
+                } else {
+                    Text(MapPack.covers(ride.track, walks:ride.trip?.stops.compactMap(\.walk) ?? [ParkData.walk].compactMap { $0 }, in:packs)
+                         ? t("Ride and walking tracks fall within a saved map’s bounds.","Велотрек і прогулянки в межах збереженої карти.")
+                         : t("Outside these areas you’ll see the GPX without street detail.","Поза цими ділянками видно лише GPX без деталей вулиць."))
+                }
             }
             Section {
                 Button { picker = true } label: { Label(t("Import from Files","Імпорт із Файлів"),systemImage:"folder") }

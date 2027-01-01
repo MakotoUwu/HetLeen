@@ -4,7 +4,7 @@ import XCTest
     func testMeetupBuilderAndPower() {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["-AppleLanguages","(en)","-isolatedTrips"]
+        app.launchArguments = ["-AppleLanguages","(en)","-isolatedTrips","-suggestRide","YES"]
         app.launch()
         func press(_ id:String) {
             let button = app.buttons[id].firstMatch
@@ -22,6 +22,7 @@ import XCTest
         XCTAssertTrue(app.navigationBars["Build a route"].waitForExistence(timeout:10))
         press("builderClose")
         app.tabBars.buttons["Map"].tap()
+        press("openSuggestion")
         press("preview")
         press("guidanceOptions")
         let controls = app.switches.matching(identifier:"energySaver")

@@ -14,9 +14,95 @@ import XCTest
         add(a)
     }
     override func setUpWithError() throws { continueAfterFailure = false }
-    func testMapAndPlan() {
-        app.launchArguments = ["-AppleLanguages", "(en)"]
+    func testBrowseAndInspect() {
+        app.launchArguments = ["-AppleLanguages","(en)","-isolatedTrips","-suggestRide","YES"]
         app.launch()
+        XCTAssertTrue(app.buttons["openSuggestion"].waitForExistence(timeout:12))
+        func checkMapOnly() {
+            for name in ["pin0","rental","startRide","preview","walkMode","overview","guidance"] {
+                XCTAssertFalse(app.buttons[name].exists,name)
+            }
+            for name in ["zoomIn","layers","locate","perspective"] {
+                XCTAssertTrue(app.buttons[name].isHittable,name)
+            }
+        }
+        checkMapOnly()
+        capture("Explore")
+        press("zoomIn")
+        press("openSuggestion")
+        XCTAssertTrue(app.buttons["pin0"].waitForExistence(timeout:5))
+        XCTAssertTrue(app.buttons["startRide"].exists)
+        XCTAssertFalse(app.buttons["guidance"].exists)
+        capture("Route")
+        press("closeRoute")
+        XCTAssertTrue(app.buttons["openSuggestion"].waitForExistence(timeout:5))
+        checkMapOnly()
+        capture("Back to explore")
+    }
+
+    func testMapOnlyPreference() {
+        app.launchArguments = ["-AppleLanguages","(en)","-isolatedTrips"]
+        app.launch()
+        XCTAssertTrue(app.buttons["settings"].waitForExistence(timeout:12))
+        let suggestion = app.buttons["openSuggestion"]
+        func toggleSetting() {
+            press("settings")
+            let row = app.switches["suggestRide"].firstMatch
+            XCTAssertTrue(row.waitForExistence(timeout:5))
+            row.coordinate(withNormalizedOffset:CGVector(dx:1,dy:0.5))
+                .withOffset(CGVector(dx:row.frame.width > 110 ? -44 : -25,dy:0)).tap()
+            press("closeSheet")
+        }
+        let originallyEnabled = suggestion.exists
+        if !originallyEnabled { toggleSetting() }
+        press("hideSuggestion")
+        XCTAssertTrue(suggestion.waitForNonExistence(timeout:5))
+        capture("Just the map")
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.buttons["layers"].waitForExistence(timeout:12))
+        XCTAssertFalse(suggestion.exists)
+        XCTAssertFalse(app.buttons["startRide"].exists)
+        if originallyEnabled {
+            toggleSetting()
+            XCTAssertTrue(suggestion.waitForExistence(timeout:5))
+        }
+        app.tabBars.buttons["Routes"].tap()
+        press("tripBuiltIn")
+        XCTAssertTrue(app.buttons["preview"].waitForExistence(timeout:6))
+    }
+
+    func testRideWalkRoundTripAndPreview() {
+        app.launchArguments = ["-AppleLanguages","(en)","-isolatedTrips","-suggestRide","YES"]
+        app.launch()
+        press("openSuggestion")
+        for _ in 0..<2 {
+            press("walkMode")
+            XCTAssertTrue(app.buttons["guide"].waitForExistence(timeout:5))
+            XCTAssertFalse(app.buttons["startRide"].exists)
+            XCTAssertFalse(app.buttons["pin0"].exists)
+            press("rideMode")
+            XCTAssertTrue(app.buttons["preview"].waitForExistence(timeout:5))
+            XCTAssertFalse(app.buttons["guide"].exists)
+        }
+        press("preview")
+        press("pause")
+        let progress = app.sliders.firstMatch.value as? String
+        XCTAssertNotNil(progress)
+        press("quickWalk")
+        press("returnToRide")
+        XCTAssertTrue(app.buttons["pause"].waitForExistence(timeout:5))
+        XCTAssertTrue(app.buttons["pause"].label.contains("Resume"))
+        XCTAssertEqual(progress,app.sliders.firstMatch.value as? String)
+        press("end")
+        press("closeRoute")
+        XCTAssertTrue(app.buttons["openSuggestion"].waitForExistence(timeout:5))
+    }
+
+    func testMapAndPlan() {
+        app.launchArguments = ["-AppleLanguages","(en)","-isolatedTrips","-suggestRide","YES"]
+        app.launch()
+        press("openSuggestion")
         XCTAssertTrue(app.buttons["preview"].waitForExistence(timeout:15))
         capture("Map")
         press("pin7")
@@ -57,8 +143,9 @@ import XCTest
         XCTAssertTrue(app.buttons["preview"].waitForExistence(timeout:6))
     }
     func testRideToLunchAndPark() {
-        app.launchArguments = ["-AppleLanguages", "(en)"]
+        app.launchArguments = ["-AppleLanguages","(en)","-isolatedTrips","-suggestRide","YES"]
         app.launch()
+        press("openSuggestion")
         press("preview")
         press("Ride stats")
         press("Walk at 57")
@@ -83,8 +170,12 @@ import XCTest
         XCTAssertTrue(app.buttons["preview"].waitForExistence(timeout:6))
     }
     func testUkrainian() {
-        app.launchArguments = ["-AppleLanguages", "(uk)","-AppleLocale","uk_UA"]
+        app.launchArguments = ["-AppleLanguages", "(uk)","-AppleLocale","uk_UA","-isolatedTrips","-suggestRide","YES"]
         app.launch()
+        XCTAssertTrue(app.buttons["openSuggestion"].waitForExistence(timeout:10))
+        XCTAssertTrue(app.buttons["openSuggestion"].label.contains("Пропонуємо"))
+        capture("Ukrainian browse")
+        press("openSuggestion")
         XCTAssertTrue(app.buttons["preview"].waitForExistence(timeout:10))
         XCTAssertTrue(app.buttons["preview"].label.contains("Перегляд"))
         capture("Ukrainian")

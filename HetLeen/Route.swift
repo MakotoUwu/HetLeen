@@ -1,9 +1,8 @@
 import Foundation
 import CoreLocation
 
-func t(_ en: String, _ ua: String) -> String {
-    (Bundle.main.preferredLocalizations.first == "uk") ? ua : en
-}
+private let useUkrainian = Bundle.main.preferredLocalizations.first == "uk"
+func t(_ en: String, _ ua: String) -> String { useUkrainian ? ua : en }
 
 func resource(_ file: String) -> URL {
     Bundle.main.resourceURL!.appendingPathComponent("Offline").appendingPathComponent(file)

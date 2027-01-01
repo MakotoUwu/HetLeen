@@ -124,6 +124,7 @@ struct Settings: View {
     @AppStorage("awake") private var awake = false
     @AppStorage("alerts") private var alerts = false
     @AppStorage("autoZoom") private var autoZoom = true
+    @AppStorage("suggestRide") private var suggestRide = true
     @State private var permissionMessage = false
     var body: some View {
         @Bindable var ride = ride
@@ -135,6 +136,8 @@ struct Settings: View {
             }
             Section(t("Map","Карта")) {
                 Button { ride.panel = .maps } label: { Label(t("Map & layers","Карта та шари"),systemImage:"square.3.layers.3d") }
+                Toggle(t("Suggest a ride on the map","Пропонувати маршрут на карті"),isOn:$suggestRide)
+                    .accessibilityIdentifier("suggestRide")
                 Toggle(t("Keep north up","Північ угорі"),isOn:$ride.northUp)
                 Toggle(t("Zoom with speed","Масштаб за швидкістю"),isOn:$autoZoom)
                 LabeledContent(t("Perspective","Перспектива"),value:"\(Int(pitch))°")
@@ -157,7 +160,7 @@ struct Settings: View {
                 Text(t("Start ride enables GPS, including with the screen locked. Pausing stops location recording. GPS tracks are kept on this device.", "Початок поїздки вмикає GPS навіть на заблокованому екрані. Пауза зупиняє запис місця. Треки зберігаються на пристрої.")).font(.footnote).foregroundStyle(.secondary)
             }
             Section {
-                if ride.trip == nil {
+                if !ride.browsing && ride.trip == nil {
                 NavigationLink { Rental() } label: { Label("Blue-bike · Eeklo",systemImage:"bicycle") }
                 NavigationLink { ScheduleEditor() } label: { Label(t("Ride timing","Час поїздки"),systemImage:"clock") }
                 NavigationLink { ParkGuide() } label:{ Label(t("Park maps","Карти парку"),systemImage:"tree") }
@@ -165,7 +168,7 @@ struct Settings: View {
                 }
                 NavigationLink { Sources() } label:{ Label(t("Maps & photo credits","Карти та автори фото"),systemImage:"info.circle") }
             }
-        }.navigationTitle(t("Ride settings","Налаштування"))
+        }.navigationTitle(ride.browsing ? t("Map settings","Налаштування карти") : t("Ride settings","Налаштування"))
     }
 }
 struct Sources: View {

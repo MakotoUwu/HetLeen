@@ -25,7 +25,7 @@ import XCTest
         // assertion therefore leaves the user's selected route untouched too.
         app.launchArguments = ["-AppleLanguages","(en)","-isolatedTrips"]
         app.launch()
-        press("trips")
+        app.tabBars.buttons["Routes"].tap()
         XCTAssertTrue(app.buttons["tripCustomize"].waitForExistence(timeout:5))
         capture("Route library")
         press("tripCustomize")
@@ -40,7 +40,13 @@ import XCTest
         press("tripPlanEdit")
         let name = app.textFields["tripTitle"]
         XCTAssertTrue(name.waitForExistence(timeout:5))
-        name.tap()
+        // The field is exposed during sheet presentation, before the keyboard
+        // is ready. On a cold simulator the first tap can land mid-transition.
+        XCTAssertTrue(name.wait(for:\.isHittable,toEqual:true,timeout:6))
+        name.coordinate(withNormalizedOffset:CGVector(dx:0.88,dy:0.5)).tap()
+        if !app.keyboards.firstMatch.waitForExistence(timeout:3) {
+            name.coordinate(withNormalizedOffset:CGVector(dx:0.88,dy:0.5)).tap()
+        }
         name.typeText(" Weekend")
         press("tripEditorSave")
         XCTAssertTrue(app.buttons["preview"].waitForExistence(timeout:8))

@@ -6,27 +6,15 @@ struct Dashboard: View {
     @Environment(\.modelContext) var context
     @State private var ending = false
     @State private var expanded = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         GeometryReader { outer in
-        VStack(spacing:-28) {
-            RideMap(topInset:outer.safeAreaInsets.top).ignoresSafeArea(edges:.top)
-            VStack(spacing:0) {
-                Capsule().fill(.secondary.opacity(0.28)).frame(width:36,height:4)
-                    .padding(.top,10).padding(.bottom,14)
-                    .frame(maxWidth:.infinity).contentShape(Rectangle())
-                    .onTapGesture { expand() }
-                if ride.walkMap { walkPanel }
-                else if ride.active { ridePanel }
-                else { welcome }
+            VStack(spacing:-28) {
+                RideMap(topInset:outer.safeAreaInsets.top).ignoresSafeArea(edges:.top)
+                if !ride.browsing { panel.transition(reduceMotion ? .opacity : .move(edge:.bottom).combined(with:.opacity)) }
             }
-            .padding(.horizontal,20).padding(.bottom,ride.showTabs ? 17 : 10)
-            .background(Color(uiColor:.systemBackground),in:UnevenRoundedRectangle(topLeadingRadius:29,topTrailingRadius:29))
-            .shadow(color:.black.opacity(0.05),radius:6,y:-3)
-            .gesture(DragGesture(minimumDistance:25).onEnded { value in
-                if value.translation.height < -25 { expand() }
-                else if value.translation.height > 25 { expanded = false }
-            })
-        }
+            .animation(reduceMotion ? nil : .smooth(duration:0.32),value:ride.browsing)
+            .onChange(of:ride.browsing) { expanded = false }
         }
         .confirmationDialog(t("Finish ride?","Завершити поїздку?"), isPresented:$ending,titleVisibility:.visible) {
             if ride.workout.samples.count >= 2 {
@@ -36,6 +24,31 @@ struct Dashboard: View {
             Button(t("Cancel","Скасувати"),role:.cancel) {}
         }
         .sensoryFeedback(.selection,trigger:ride.mode)
+        .sensoryFeedback(.selection,trigger:ride.walkMap) { _,_ in !ride.active }
+    }
+    private var panel: some View {
+        VStack(spacing:0) {
+            Capsule().fill(.secondary.opacity(0.28)).frame(width:36,height:4)
+                .padding(.top,10).padding(.bottom,14)
+                .frame(maxWidth:.infinity).contentShape(Rectangle())
+                .onTapGesture { expand() }
+            Group {
+                if ride.walkMap { walkPanel }
+                else if ride.active { ridePanel }
+                else { welcome }
+            }
+            .transition(.opacity)
+        }
+        .padding(.horizontal,20).padding(.bottom,ride.showTabs ? 17 : 10)
+        .background(Color(uiColor:.systemBackground),in:UnevenRoundedRectangle(topLeadingRadius:29,topTrailingRadius:29))
+        .shadow(color:.black.opacity(0.05),radius:6,y:-3)
+        .animation(reduceMotion ? nil : .smooth(duration:0.24),value:ride.walkMap)
+        .animation(reduceMotion ? nil : .smooth(duration:0.28),value:ride.active)
+        .animation(reduceMotion ? nil : .smooth(duration:0.28),value:ride.upcomingDiscovery?.id)
+        .gesture(DragGesture(minimumDistance:25).onEnded { value in
+            if value.translation.height < -25 { expand() }
+            else if value.translation.height > 25 { expanded = false }
+        })
     }
     func expand() {
         if ride.walkMap { ride.panel = ride.trip == nil && ride.walkStopID != nil ? .park : .parking }

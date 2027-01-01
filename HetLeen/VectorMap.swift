@@ -11,7 +11,10 @@ struct VectorMap: UIViewRepresentable {
     var zoom: Int
     // Read changing inputs in SwiftUI's observation scope.
     var reset: UUID
+    var browsing: Bool
     var walking: Bool
+    var showTrails: Bool
+    var reduceMotion: Bool
     var progress: Double
     var position: Geo?
     var heading: Double
@@ -19,7 +22,8 @@ struct VectorMap: UIViewRepresentable {
     var following: Bool
     var parking: Geo?
     var visited: Set<Int>
-    var tripID: UUID?
+    var routeRevision: Int
+    var walkStopID: Int?
     var trailVersion = 0
     var saver = false
     var rejoinRevision = 0
@@ -27,9 +31,10 @@ struct VectorMap: UIViewRepresentable {
     // A tick on the dashboard can invalidate the surrounding view without
     // changing a single map input. Keep these ticks away from the renderer.
     func hasSameScene(as other:VectorMap) -> Bool {
-        ride === other.ride && reset == other.reset && tripID == other.tripID &&
+        ride === other.ride && reset == other.reset && routeRevision == other.routeRevision && walkStopID == other.walkStopID &&
+        showTrails == other.showTrails && reduceMotion == other.reduceMotion &&
         trailVersion == other.trailVersion && saver == other.saver && rejoinRevision == other.rejoinRevision &&
-        walking == other.walking && style == other.style && zoom == other.zoom &&
+        browsing == other.browsing && walking == other.walking && style == other.style && zoom == other.zoom &&
         following == other.following && position == other.position && progress == other.progress &&
         heading == other.heading && pitch == other.pitch && mode == other.mode &&
         northUp == other.northUp && locked == other.locked && autoZoom == other.autoZoom &&
@@ -47,10 +52,13 @@ struct VectorMap: UIViewRepresentable {
     private var files: [URL] = []
     private var ready = false
     private var framed = false
+    private var easeOnLayout = false
+    private var cameraMove: UUID?
     private var progressSource: MLNShapeSource?
     private var lastProgress = -100.0
     private var lastPosition: Geo?
     private var manualZoom: Double?
+    private var browseCamera: (center:Geo, zoom:Double)?
     private var activePack: MapPack?
     private var buttons: [(Geo,UIButton,CGPoint)] = []
     private let dot = UIImageView()
@@ -63,7 +71,7 @@ struct VectorMap: UIViewRepresentable {
 
     init(_ state: VectorMap) {
         config = state
-        let location = state.ride.focusPoint ?? state.ride.track.points[0]
+        let location = state.browsing ? Self.browseCenter(state.ride,packs:packs) : state.ride.focusPoint ?? state.ride.track.points[0]
         activePack = Self.nearest(location, in:packs)
         let url = try? state.style.write(packs:activePack.map { [$0] } ?? [])
         map = MLNMapView(frame:CGRect(x:0,y:0,width:390,height:570),styleURL:url)
@@ -98,13 +106,27 @@ struct VectorMap: UIViewRepresentable {
         dot.contentMode = .center; dot.layer.shadowOpacity = 0.23; dot.layer.shadowRadius = 3
         addSubview(dot)
         outside.backgroundColor = .secondarySystemBackground; outside.font = .preferredFont(forTextStyle:.caption1)
-        outside.text = t("  GPX only · Outside offline maps  ","  Лише GPX · Поза офлайн-картами  ")
-        outside.sizeToFit(); outside.layer.cornerRadius = 7; outside.clipsToBounds = true
+        updateCoverageLabel()
+        outside.layer.cornerRadius = 7; outside.clipsToBounds = true
         addSubview(outside)
         rebuildButtons()
     }
     required init?(coder:NSCoder) { fatalError() }
+    private func updateCoverageLabel() {
+        outside.text = config.browsing
+            ? t("  Outside saved maps  ","  Поза збереженими картами  ")
+            : t("  GPX only · Outside offline maps  ","  Лише GPX · Поза офлайн-картами  ")
+        outside.sizeToFit()
+    }
+    static func browseCenter(_ ride:Ride, packs:[MapPack]) -> Geo {
+        // An imported GPX can be anywhere. Never open to an empty tile set.
+        for point in [ride.focusPoint, ride.trip?.track.points.first].compactMap({ $0 }) {
+            if packs.contains(where:{ $0.contains(point) }) { return point }
+        }
+        return Track.loop.points[0]
+    }
     func close() {
+        cameraMove = nil
         map.delegate = nil
         for file in files { try? FileManager.default.removeItem(at:file) }
     }
@@ -112,8 +134,11 @@ struct VectorMap: UIViewRepresentable {
         super.layoutSubviews()
         let changed = map.frame.size != bounds.size
         map.frame = bounds
-        if changed { framed = false }
-        updateCamera()
+        // A resize must not reset the user's pan, zoom or tilt in Explore.
+        if changed && !config.browsing { framed = false }
+        let ease = easeOnLayout
+        easeOnLayout = false
+        updateCamera(ease:ease)
         project()
     }
     // Only one regional source at a time. Adjacent archives share tile
@@ -139,7 +164,7 @@ struct VectorMap: UIViewRepresentable {
         let old = config
         config = next
         guard !next.hasSameScene(as:old) else { return }
-        if next.saver != old.saver || old.walking != next.walking {
+        if (next.saver && !next.walking) != (old.saver && !old.walking) {
             map.preferredFramesPerSecond = next.saver && !next.walking ? .lowPower : .default
             map.prefetchesTiles = !next.saver || next.walking
         }
@@ -151,36 +176,67 @@ struct VectorMap: UIViewRepresentable {
             let c = map.centerCoordinate
             showArea(Geo(c.latitude,c.longitude),force:true)
         }
-        let changed = old.walking != next.walking || old.tripID != next.tripID || next.reset != old.reset
-        if old.tripID != next.tripID { anchors = ArrowCache() }
-        if changed || next.visited != old.visited || next.parking != old.parking { rebuildButtons() }
-        if changed {
-            framed = false; manualZoom = nil
-            if ready, let style = map.style { drawTrack(style) }
+        if old.browsing != next.browsing {
+            updateCoverageLabel()
+            if old.browsing && framed {
+                let center = map.centerCoordinate
+                browseCamera = (Geo(center.latitude,center.longitude),map.zoomLevel)
+            }
         }
-        if !changed && (next.trailVersion != old.trailVersion || next.rejoinRevision != old.rejoinRevision), ready, let style = map.style {
+        if old.showTrails != next.showTrails, ready, let style = map.style {
+            updateWalkingLayers(style)
+        }
+        let geometry = old.browsing != next.browsing || old.walking != next.walking ||
+            old.routeRevision != next.routeRevision || old.walkStopID != next.walkStopID
+        let changed = geometry || next.reset != old.reset
+        if old.routeRevision != next.routeRevision { anchors = ArrowCache() }
+        if geometry || next.visited != old.visited || next.parking != old.parking { rebuildButtons() }
+        if changed {
+            // Resolve the destination against the final panel height. Starting
+            // before layout would cause a second, abrupt camera reset on resize.
+            requestFraming()
+            manualZoom = nil
+            if geometry, ready, let style = map.style { drawTrack(style) }
+        }
+        if !geometry && (next.trailVersion != old.trailVersion || next.rejoinRevision != old.rejoinRevision), ready, let style = map.style {
             refreshDetours(style)
         }
         if old.zoom != next.zoom {
+            cameraMove = nil
             manualZoom = min(20,max(1,map.zoomLevel + 0.82*Double(next.zoom-old.zoom)))
-            map.setZoomLevel(manualZoom!, animated:true)
+            map.setZoomLevel(manualZoom!, animated:!next.reduceMotion)
         }
         if old.mode != next.mode || next.northUp != old.northUp || next.pitch != old.pitch || next.autoZoom != old.autoZoom {
             lastPosition = nil
-            let targetPitch = next.mode == .perspective ? next.pitch : 0
-            if !next.following && !changed && !isTilting && abs(map.camera.pitch-targetPitch) > 0.1 {
-                let camera = map.camera
-                camera.pitch = targetPitch
-                map.setCamera(camera,animated:true)
+            if next.following && !changed {
+                requestFraming()
+            } else if !changed {
+                applyOverviewPitch()
             }
         }
         updateCamera()
         updateProgress()
         project()
     }
+    // A walk is a layer change, not a new region. Keep vector tiles, glyphs
+    // and labels resident across both directions of the switch.
+    private func updateWalkingLayers(_ style:MLNStyle) {
+        for id in ["walk-net","walking_junctions-disc","walking_junctions-ref"] {
+            style.layer(withIdentifier:"area-0-"+id)?.isVisible = config.showTrails
+        }
+    }
+    #if DEBUG && targetEnvironment(simulator)
+    func mapViewDidFinishRenderingFrame(_ mapView:MLNMapView, fullyRendered:Bool) {
+        SimulatorReview.mapFrame(walking:config.walking)
+    }
+    #endif
     func mapView(_ mapView:MLNMapView,didFinishLoading style:MLNStyle) {
+        #if DEBUG && targetEnvironment(simulator)
+        SimulatorReview.styleLoaded()
+        #endif
         ready = true
         while files.count > 1 { try? FileManager.default.removeItem(at:files.removeFirst()) }
+        updateWalkingLayers(style)
         drawTrack(style)
         updateCamera()
         project()
@@ -189,6 +245,9 @@ struct VectorMap: UIViewRepresentable {
         ride.message = t("Offline map error","Помилка офлайн-карти") + " · " + error.localizedDescription
     }
     func mapView(_ mapView: MLNMapView, regionWillChangeWith reason:MLNCameraChangeReason, animated:Bool) {
+        if !reason.intersection([.gestureTilt,.gesturePan,.gesturePinch,.gestureZoomIn,.gestureZoomOut,.gestureOneFingerZoom]).isEmpty {
+            cameraMove = nil
+        }
         if reason.contains(.gestureTilt) { isTilting = true }
         if !isTilting && config.following && !reason.intersection([.gesturePan,.gesturePinch,.gestureZoomIn,.gestureZoomOut,.gestureOneFingerZoom]).isEmpty {
             Task { @MainActor in self.ride.follow = false }
@@ -202,7 +261,11 @@ struct VectorMap: UIViewRepresentable {
                 let pitch = map.camera.pitch
                 // Commit once, after the native two-finger gesture ends. Writing
                 // AppStorage on each frame would fight the gesture and wake SwiftUI.
-                Task { @MainActor [weak self] in self?.config.onPitch(pitch) }
+                let reset = config.reset
+                Task { @MainActor [weak self] in
+                    guard let self, self.config.reset == reset else { return }
+                    self.config.onPitch(pitch)
+                }
             }
         }
         let c = map.centerCoordinate
@@ -210,8 +273,46 @@ struct VectorMap: UIViewRepresentable {
         project()
     }
 
-    private func updateCamera() {
-        guard bounds.width > 110, bounds.height > 130, !map.isGestureInProgress, !isTilting else { return }
+    private func requestFraming() {
+        cameraMove = nil
+        easeOnLayout = true
+        framed = false
+        setNeedsLayout()
+    }
+
+    // Tapping 3D mid-zoom should tilt the destination. Using the intermediate
+    // camera here would cancel the move and strand the map between routes.
+    private func applyOverviewPitch() {
+        guard !config.following, framed, cameraMove == nil, !isTilting, !map.isGestureInProgress else { return }
+        let target = config.mode == .perspective ? config.pitch : 0
+        let camera = map.camera
+        guard abs(camera.pitch-target) > 0.1 else { return }
+        camera.pitch = target
+        map.setCamera(camera,animated:!config.reduceMotion)
+    }
+
+    private func move(_ camera:MLNMapCamera, padding:UIEdgeInsets = .zero, ease:Bool, followDuration:Double = 0) {
+        guard ease, ready, !config.reduceMotion else {
+            map.setCamera(camera,withDuration:followDuration,animationTimingFunction:CAMediaTimingFunction(name:.linear),
+                          edgePadding:padding,completionHandler:nil)
+            return
+        }
+        let token = UUID()
+        cameraMove = token
+        map.setCamera(camera,withDuration:0.46,animationTimingFunction:CAMediaTimingFunction(name:.easeInEaseOut),
+                      edgePadding:padding) { [weak self] in
+            guard let self, self.cameraMove == token else { return }
+            self.cameraMove = nil
+            self.updateCamera()
+            self.applyOverviewPitch()
+        }
+    }
+
+    private func updateCamera(ease:Bool = false) {
+        // GPS and the 10 Hz preview keep updating during a mode change. Let
+        // the native camera complete its move, then follow the newest fix.
+        guard !easeOnLayout, cameraMove == nil, bounds.width > 110, bounds.height > 130,
+              !map.isGestureInProgress, !isTilting else { return }
         if config.following, let pos = config.position {
             showArea(pos)
             let initial = !framed || lastPosition == nil
@@ -224,9 +325,8 @@ struct VectorMap: UIViewRepresentable {
             let altitude = MLNAltitudeForZoomLevel(z,tilt,pos.lat,map.bounds.size)
             let camera = MLNMapCamera(lookingAtCenter:pos.cl, altitude:altitude,pitch:tilt,heading:angle)
             lastPosition = pos; framed = true
-            map.setCamera(camera,withDuration:initial ? 0 : ride.previewing ? 0.10 : 0.55,
-                          animationTimingFunction:CAMediaTimingFunction(name:.linear),
-                          edgePadding:UIEdgeInsets(top:pad,left:0,bottom:0,right:0),completionHandler:nil)
+            move(camera,padding:UIEdgeInsets(top:pad,left:0,bottom:0,right:0),ease:ease,
+                 followDuration:initial ? 0 : ride.previewing ? 0.10 : 0.55)
         } else if !framed {
             framed = true; lastPosition = nil
             let camera: MLNMapCamera
@@ -234,7 +334,17 @@ struct VectorMap: UIViewRepresentable {
             let fitTrail = log.count > 1 && (ride.retracing || ride.walkTrack == nil)
             let freeWalkCenter:Geo? = config.walking && ride.walkTrack == nil && !fitTrail
                 ? ride.bike ?? ride.walkPoint ?? config.position ?? ride.track.at(ride.progress) : nil
-            if let point = ride.focusPoint ?? freeWalkCenter {
+            if config.browsing {
+                var point = Self.browseCenter(ride,packs:packs)
+                var zoom = ride.focusPoint == nil ? 13.5 : 15.3
+                if ride.focusPoint == nil, let saved = browseCamera, packs.contains(where:{ $0.contains(saved.center) }) {
+                    point = saved.center
+                    zoom = saved.zoom
+                }
+                showArea(point)
+                let altitude = MLNAltitudeForZoomLevel(zoom,0,point.lat,bounds.size)
+                camera = MLNMapCamera(lookingAtCenter:point.cl,altitude:altitude,pitch:0,heading:0)
+            } else if let point = ride.focusPoint ?? freeWalkCenter {
                 showArea(point)
                 let alt = MLNAltitudeForZoomLevel(config.walking ? 17:15.3,0,point.lat,bounds.size)
                 camera = MLNMapCamera(lookingAtCenter:point.cl,altitude:alt,pitch:0,heading:0)
@@ -246,11 +356,12 @@ struct VectorMap: UIViewRepresentable {
                 let area = MLNCoordinateBounds(sw:Geo(lat.min()!,lon.min()!).cl,ne:Geo(lat.max()!,lon.max()!).cl)
                 let v = min(130,bounds.height*0.24), h = fitTrail ? min(86,bounds.width*0.22) : min(50,bounds.width*0.14)
                 showArea(Geo((area.sw.latitude+area.ne.latitude)/2,(area.sw.longitude+area.ne.longitude)/2))
-                camera = map.cameraThatFitsCoordinateBounds(area,edgePadding:.init(top:v,left:h,bottom:v*0.80,right:h))
-                camera.heading = 0
-                camera.pitch = 0
+                let flat = map.camera
+                flat.heading = 0
+                flat.pitch = 0
+                camera = map.camera(flat,fitting:area,edgePadding:.init(top:v,left:h,bottom:v*0.80,right:h))
             }
-            map.setCamera(camera,withDuration:0,animationTimingFunction:nil,edgePadding:.zero,completionHandler:nil)
+            move(camera,ease:ease)
         }
     }
     private func shape(_ legs:[[Geo]]) -> MLNShape {
@@ -280,6 +391,8 @@ struct VectorMap: UIViewRepresentable {
         for name in ["guide","progress","rental","side-tracks","breadcrumb","return"] {
             if let source = style.source(withIdentifier:name) { style.removeSource(source) }
         }
+        progressSource = nil; lastProgress = -100
+        guard !config.browsing else { return }
         func line(_ name:String,_ source:MLNShapeSource,_ color:UIColor,_ width:Double,_ dash:Bool = false) {
             let layer = MLNLineStyleLayer(identifier:name,source:source)
             layer.lineColor = NSExpression(forConstantValue:color)
@@ -312,7 +425,6 @@ struct VectorMap: UIViewRepresentable {
                 line("walk-overlay",foot,UIColor(Color.violet),4.6,true)
             }
         }
-        progressSource = nil; lastProgress = -100
         if !config.walking {
             let p = MLNShapeSource(identifier:"progress",shape:nil,options:nil)
             style.addSource(p); progressSource = p
@@ -356,6 +468,7 @@ struct VectorMap: UIViewRepresentable {
         b.layer.cornerRadius = size/2; b.backgroundColor = color
         b.layer.borderWidth = 2.4; b.layer.borderColor = UIColor.white.cgColor
         b.layer.shadowOpacity = 0.18; b.layer.shadowRadius = 2; b.layer.shadowOffset = .init(width:0,height:1)
+        b.layer.shadowPath = UIBezierPath(ovalIn:b.bounds).cgPath
         b.tintColor = .white
         if let image {
             b.setImage(image,for:.normal)
@@ -374,6 +487,7 @@ struct VectorMap: UIViewRepresentable {
     }
     private func rebuildButtons() {
         buttons.forEach { $0.1.removeFromSuperview() }; buttons.removeAll()
+        guard !config.browsing else { return }
         if config.walking {
             if let bike = ride.bike { pin(bike,t("Parked bikes","Парковка"),"bikePin",.parking,size:37,color:.systemBlue,image:UIImage(systemName:"bicycle")) }
             if ride.trip != nil, let point = ride.walkPoint, let id = ride.walkStopID {
@@ -410,46 +524,53 @@ struct VectorMap: UIViewRepresentable {
     }
     private func project() {
         guard bounds.width>10, bounds.height>10 else { return }
+        // Only the map animates. Projected pins and the rider must stay glued
+        // to their coordinates, even inside a SwiftUI animation transaction.
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
         func screen(_ point:Geo) -> CGPoint { map.convert(point.cl,toPointTo:map) }
         let box = bounds.insetBy(dx:-22,dy:-22)
         var used = [CGRect]()
         for (p,b,shift) in buttons {
             let xy = screen(p)+shift
             guard xy.x.isFinite, xy.y.isFinite else { b.isHidden = true; continue }
-            b.center = xy
-            b.isHidden = !box.contains(xy) || used.contains(where:{$0.intersects(b.frame)})
+            guard box.contains(xy) else { b.isHidden = true; continue }
+            if b.center != xy { b.center = xy }
+            b.isHidden = used.contains(where:{$0.intersects(b.frame)})
             if !b.isHidden { used.append(b.frame.insetBy(dx:-2,dy:-2)) }
         }
-        dot.isHidden = true
-        if let pos = config.position, box.contains(screen(pos)) {
-            dot.isHidden = false; dot.center = screen(pos)
+        if let pos = config.position.map(screen), box.contains(pos) {
+            dot.isHidden = false; dot.center = pos
             dot.transform = CGAffineTransform(rotationAngle:(config.heading-map.direction)*Double.pi/180)
-        }
+        } else { dot.isHidden = true }
         let center = map.centerCoordinate
         outside.isHidden = packs.contains { $0.contains(Geo(center.latitude,center.longitude)) }
         outside.center = CGPoint(x:bounds.midX,y:bounds.minY+165)
         // Anchor each arrow to a distance along the original track, never to the moving rider.
-        let path = UIBezierPath()
-        if !config.walking {
-            let route = track
-            let window = map.visibleCoordinateBounds
-            let candidates = anchors.visible(on:route, progress:config.progress, zoom:map.zoomLevel)
-            for mark in candidates {
-                // Skip offscreen candidates before projecting through MapLibre.
-                let point = mark.point
-                if window.sw.longitude < window.ne.longitude && window.sw.latitude < window.ne.latitude &&
-                    (point.lat < window.sw.latitude-0.0005 || point.lat > window.ne.latitude+0.0005 ||
-                     point.lon < window.sw.longitude-0.0008 || point.lon > window.ne.longitude+0.0008) { continue }
-                let a = screen(point)
-                guard box.contains(a), !used.contains(where:{$0.contains(a)}) else { continue }
-                let v = screen(mark.end)-screen(mark.start)
-                let angle = atan2(v.y,v.x)
-                path.move(to:a + CGPoint(x:-3.2,y:-2.7).turned(angle))
-                path.addLine(to:a + CGPoint(x:1,y:0).turned(angle))
-                path.addLine(to:a + CGPoint(x:-3.2,y:2.7).turned(angle))
-            }
+        guard !config.walking && !config.browsing else {
+            if arrows.path != nil { arrows.path = nil }
+            return
         }
-        CATransaction.begin(); CATransaction.setDisableActions(true); arrows.path = path.cgPath; CATransaction.commit()
+        let path = UIBezierPath()
+        let route = track
+        let window = map.visibleCoordinateBounds
+        let candidates = anchors.visible(on:route, progress:config.progress, zoom:map.zoomLevel)
+        for mark in candidates {
+            // Skip offscreen candidates before projecting through MapLibre.
+            let point = mark.point
+            if window.sw.longitude < window.ne.longitude && window.sw.latitude < window.ne.latitude &&
+                (point.lat < window.sw.latitude-0.0005 || point.lat > window.ne.latitude+0.0005 ||
+                 point.lon < window.sw.longitude-0.0008 || point.lon > window.ne.longitude+0.0008) { continue }
+            let a = screen(point)
+            guard box.contains(a), !used.contains(where:{$0.contains(a)}) else { continue }
+            let v = screen(mark.end)-screen(mark.start)
+            let angle = atan2(v.y,v.x)
+            path.move(to:a + CGPoint(x:-3.2,y:-2.7).turned(angle))
+            path.addLine(to:a + CGPoint(x:1,y:0).turned(angle))
+            path.addLine(to:a + CGPoint(x:-3.2,y:2.7).turned(angle))
+        }
+        arrows.path = path.cgPath
     }
 }
 

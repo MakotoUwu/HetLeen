@@ -153,6 +153,10 @@ private final class DraftWriter: Sendable {
     var mode = Mode.idle
     var active: Bool { mode != .idle }
     var previewing: Bool { mode == .preview }
+    // The saved trip is also used for draft recovery. Opening or closing its
+    // map overlay must never change that snapshot or start the GPS recorder.
+    private var routeVisible = false
+    var browsing: Bool { !active && !walkMap && !routeVisible }
     private(set) var walkMap = false
     var tab = 0
     var panel: Panel?
@@ -161,6 +165,8 @@ private final class DraftWriter: Sendable {
         didSet { UserDefaults.standard.set(try? JSONEncoder().encode(plan), forKey: "plan") }
     }
     private(set) var trip: Trip?
+    // Editing a route may change its geometry or stops while preserving its ID.
+    private(set) var routeRevision = 0
     private(set) var walkStopID: Int?
     private(set) var restoredWalking = false
     private var visitsKey: String { trip.map { "visits." + $0.id.uuidString } ?? "visits" }
@@ -236,14 +242,17 @@ private final class DraftWriter: Sendable {
         if !previewing && workout.moving > 100 { return max(5, min(35,workout.average)) }
         return Double(pace)
     }
-    private var currentStop: Checkpoint? {
-        track.stops.filter { abs($0.meters - progress) <= 45 && workout.arrived[$0.id] != nil }
-            .min { abs($0.meters - progress) < abs($1.meters - progress) }
+    private var currentStop: (id: Int, elapsed: TimeInterval)? {
+        let arrived = workout.arrived
+        guard !arrived.isEmpty else { return nil }
+        let meters = progress
+        let nearest = track.stops.lazy
+            .filter { abs($0.meters - meters) <= 45 && arrived[$0.id] != nil }
+            .min { abs($0.meters - meters) < abs($1.meters - meters) }
+        guard let nearest, let date = arrived[nearest.id] else { return nil }
+        return (nearest.id, max(0, now.timeIntervalSince(date)))
     }
-    var stopTime: Double {
-        guard let stop = currentStop, let date = workout.arrived[stop.id] else { return 0 }
-        return max(0, now.timeIntervalSince(date))
-    }
+    var stopTime: Double { currentStop?.elapsed ?? 0 }
     private func minute(_ date: Date) -> Int {
         guard trip != nil else { return belgianMinute(date) }
         let cal = Calendar.current
@@ -251,18 +260,20 @@ private final class DraftWriter: Sendable {
     }
     func eta(_ stop: Checkpoint) -> Int {
         if previewing || !active { return planned(stop) }
-        if let date = workout.arrived[stop.id] { return minute(date) }
-        let at = currentStop?.id
-        let elapsedMinutes = Int(stopTime / 60)
+        let arrived = workout.arrived
+        if let date = arrived[stop.id] { return minute(date) }
+        let meters = progress, current = currentStop
+        let at = current?.id
+        let elapsedMinutes = Int((current?.elapsed ?? 0) / 60)
         let breaks = track.stops.prefix(stop.id).reduce(0) { total, checkpoint in
-            if checkpoint.meters < progress - 45 { return total }
-            if checkpoint.id != at && workout.arrived[checkpoint.id] != nil { return total }
+            if checkpoint.meters < meters - 45 { return total }
+            if checkpoint.id != at && arrived[checkpoint.id] != nil { return total }
             let unspent = max(0, stopMinutes(checkpoint.id) - (checkpoint.id == at ? elapsedMinutes : 0))
             // When walking first, a late walk hasn't spent the planned lunch.
             if checkpoint.id == 12 && lunchPendingDuringWalk { return total + max(plan.lunch,unspent) }
             return total + unspent
         }
-        return minute(now) + plan.rideMinutes(stop.meters - progress, speed: etaSpeed) + breaks
+        return minute(now) + plan.rideMinutes(stop.meters - meters, speed: etaSpeed) + breaks
     }
     var elapsed: Double { max(0,now.timeIntervalSince(workout.started)) }
     var movingTime: Double { previewing ? progress * 3.6 / Double(pace) : workout.moving }
@@ -273,6 +284,7 @@ private final class DraftWriter: Sendable {
     var insideArea: Bool { !outsideMap || previewing }
     @ObservationIgnored private let gps = CLLocationManager()
     @ObservationIgnored private var stillSince: Date?
+    private static let backupInterval: TimeInterval = 8
     @ObservationIgnored private var lastSaved = Date.distantPast
     @ObservationIgnored private var lastWarned = Date.distantPast
     @ObservationIgnored private var offCount = 0
@@ -408,15 +420,30 @@ private final class DraftWriter: Sendable {
             loadVisits()
         }
         if switching { loadParking() }
-        walkMap = false
-        walkStopID = nil
+        routeRevision += 1
         restoredWalking = false
         accessDistance = nil
         deviation = 0
         outsideMap = false
         previewMeters = 0
+        showRoute()
+    }
+
+    func showRoute() {
+        guard !active else { return }
+        routeVisible = true
+        walkMap = false
+        walkStopID = nil
         tab = 0
         overview()
+    }
+
+    func browseMap() {
+        guard !active else { return }
+        routeVisible = false
+        walkMap = false
+        walkStopID = nil
+        frame()
     }
 
     func frame(_ point: Geo? = nil) {
@@ -425,6 +452,7 @@ private final class DraftWriter: Sendable {
         resetMap = UUID()
     }
     func showOnMap(_ point: Geo, walk walking: Bool = false) {
+        routeVisible = true
         // Inspecting a lunch spot must never interrupt a live recording.
         // Only an explicit Walk action switches a recording to walking.
         if walking && (!active || previewing) {
@@ -455,6 +483,7 @@ private final class DraftWriter: Sendable {
     func overview() { frame() }
     func preview() {
         guard mode == .idle else { return }
+        routeVisible = true
         gps.stopUpdatingLocation()
         isLocating = false
         previewMeters = 0
@@ -572,6 +601,7 @@ private final class DraftWriter: Sendable {
     }
 
     private func openWalk(at stopID: Int?) {
+        routeVisible = true
         tab = 0
         panel = nil
         walkMap = true
@@ -682,6 +712,7 @@ private final class DraftWriter: Sendable {
             position = nil
             lastFix = nil
             workout = Workout()
+            routeVisible = false
             if save { tab = 3 }
         }
         mode = .idle
@@ -756,9 +787,16 @@ private final class DraftWriter: Sendable {
         }
         if mode == .idle || mode == .paused {
             isLocating = false
-            if outsideMap { message = t("You are outside the Eeklo offline map. Use Preview to explore the loop.","Ви за межами карти Екло. Скористайтеся переглядом.") }
-            else if let position, !stale { frame(position) }
-            else { message = t("Waiting for accurate GPS. Try again outside.", "Спробуйте визначити місце надворі.") }
+            guard let position, !stale else {
+                message = t("Waiting for accurate GPS. Try again outside.", "Спробуйте визначити місце надворі.")
+                return
+            }
+            if browsing && !MapPack.all().contains(where:{ $0.contains(position) }) {
+                message = t("Your location is outside the saved maps. Choose a region in Map & layers.",
+                            "Ви за межами збережених карт. Виберіть регіон у розділі «Карта та шари».")
+            } else if !browsing && outsideMap {
+                message = t("You are outside the Eeklo offline map. Use Preview to explore the loop.","Ви за межами карти Екло. Скористайтеся переглядом.")
+            } else { frame(position) }
         }
     }
     func receive(_ fix: CLLocation) {
@@ -805,7 +843,7 @@ private final class DraftWriter: Sendable {
         workout.record(point, at: date, accuracy: accuracy, speed: fix.speed,
                        elevation: (0...6).contains(fix.verticalAccuracy) ? fix.altitude : nil)
         let arrived = updateProgress(point, date: date)
-        if arrived || Date().timeIntervalSince(lastSaved) > 8 { persistInBackground() }
+        if arrived || Date().timeIntervalSince(lastSaved) >= Self.backupInterval { persistInBackground() }
     }
 
     private func updateProgress(_ point: Geo, date: Date) -> Bool {
