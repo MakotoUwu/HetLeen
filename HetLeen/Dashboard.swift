@@ -320,15 +320,22 @@ struct DataPoint: View {
 }
 struct Guidance: View {
     @Environment(Ride.self) var ride
+    private var nearbyStop: Checkpoint? {
+        guard ride.guidingOnRoute else { return nil }
+        return ride.track.stops.first { stop in
+            guard stop.highlight || (ride.trip != nil && stop.id > 0),
+                  abs(stop.meters - ride.progress) < 60,
+                  !ride.navigator.dismissed.contains(stop.id),
+                  ride.workout.startedWalks?.contains(stop.id) != true else { return false }
+            return ride.track.sameLeg(ride.progress,stop.meters)
+        }
+    }
+
     var body: some View {
         let s = ride.next
         let arrived = ride.remaining == 0
         let walk = ride.walkAhead.flatMap { $0.atStop ? $0.walk.stop : nil }
-        let near = walk ?? (ride.guidingOnRoute ? ride.track.stops.first {
-            ($0.highlight || ride.trip != nil && $0.id > 0) && abs($0.meters-ride.progress) < 60 &&
-            !ride.navigator.dismissed.contains($0.id) && ride.workout.startedWalks?.contains($0.id) != true &&
-            ride.track.sameLeg(ride.progress,$0.meters)
-        } : nil)
+        let near = walk ?? nearbyStop
         let off = ride.offRoute
         let access = ride.trip == nil && ride.accessDistance != nil && !ride.previewing
         let turn = near == nil && !arrived ? ride.turnCue : nil
@@ -343,6 +350,16 @@ struct Guidance: View {
             else if let near { near.title }
             else if s.id == 0 { t("Find the start","До старту") }
             else { distanceText(max(0,s.meters-ride.progress)) }
+        let stopTitle = near != nil && !walkingStop ? t("View stop","Про зупинку") : target.title
+        let subtitle: String = if access {
+            arrived ? t("Return to Blue-bike","До Blue-bike") : distanceText(ride.accessDistance ?? 0) + " → 98"
+        } else if off {
+            distanceText(ride.deviation) + t(" from route"," від маршруту")
+        } else if let turn {
+            distanceText(turn.distance) + "  ·  " + target.junction
+        } else {
+            stopTitle + "  ·  " + ride.schedule.time(target)
+        }
         Button { ride.panel = ride.trip == nil ? .checkpoint(target.id) : .tripStop(target.id) } label: {
             HStack(spacing:11) {
                 if off {
@@ -358,9 +375,7 @@ struct Guidance: View {
                 VStack(alignment:.leading,spacing:3) {
                     Text(title)
                         .font(.system(size:23,weight:.heavy,design:.rounded))
-                    Text(access ? (arrived ? t("Return to Blue-bike","До Blue-bike") : distanceText(ride.accessDistance ?? 0)+" → 98") :
-                            off ? distanceText(ride.deviation)+t(" from route"," від маршруту") :
-                            turn.map { distanceText($0.distance) + "  ·  " + target.junction } ?? ((near != nil && !walkingStop ? t("View stop","Про зупинку") : target.title) + "  ·  " + ride.schedule.time(target)))
+                    Text(subtitle)
                         .font(.system(size:14,weight:.semibold)).foregroundStyle(.white.opacity(0.9))
                 }.lineLimit(1).minimumScaleFactor(0.65)
                 Spacer(minLength:1)
