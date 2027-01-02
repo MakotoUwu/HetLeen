@@ -2,7 +2,7 @@
 
 # Het Leen
 
-**[Download the iPhone app · v1.5](https://github.com/MakotoUwu/HetLeen/releases/download/v1.5/HetLeen-1.5-unsigned.ipa)** &nbsp; · &nbsp; [Install with Sideloadly](docs/releases/1.5.md) &nbsp; · &nbsp; [Release and checksum](https://github.com/MakotoUwu/HetLeen/releases/tag/v1.5)
+**[Download the iPhone app · v1.6](https://github.com/MakotoUwu/HetLeen/releases/download/v1.6/HetLeen-1.6-unsigned.ipa)** &nbsp; · &nbsp; [Install with Sideloadly](docs/releases/1.6.md) &nbsp; · &nbsp; [Release and checksum](https://github.com/MakotoUwu/HetLeen/releases/tag/v1.6)
 
 Requires iOS 18 or later. Sign the unsigned IPA with your Apple Account on a Mac or Windows PC. A free account needs a refresh every seven days. You can skip Xcode when using [Sideloadly](https://sideloadly.io/faq).
 
@@ -14,7 +14,15 @@ The built-in guide pairs a **23.4 km cycling loop** in East Flanders with a **1.
 
 ![Three iPhone screens showing the riding view, a photo guide to Beirtjesbrug and the purple walking route through the forest.](docs/images/views.jpg)
 
-**Watch the app in action** &nbsp; [Explore nearby · 14 s](docs/demos/1.5/01-Explore-nearby.mp4) &nbsp; · &nbsp; [Back to the bike · 16 s](docs/demos/1.5/02-Bike-return-and-undo.mp4) &nbsp; · &nbsp; [Export a mixed GPX · 11 s](docs/demos/1.5/04-Mixed-GPX.mp4) &nbsp; · &nbsp; [All 21 clips](docs/demos/README.md)
+**Watch version 1.6** &nbsp; [See cycling routes underneath the line](docs/demos/1.6/Atlas.mp4) &nbsp; · &nbsp; [Live arrivals](docs/demos/1.6/Arrivals.mp4) &nbsp; · &nbsp; [Recap and photo journal](docs/demos/1.6/Recap.mp4) &nbsp; · &nbsp; [All demos](docs/demos/README.md)
+
+## One recording for the day
+
+Start the ride when you leave. Atlas keeps the red cycle highway dots visible through the green route. At a café, leave the session running. The recorder separates your cycling time from longer stops. When you leave the bike to explore, switch to **Walk**.
+
+Tap **Finish ride → Save to rides** to open a recap. Replay the actual GPS tracks, drag the scrubber, or tap a pin to find its journal entry. In the journal, tap a location to see it on the map. Select the photo button beside a stop to add photos, or **Add photos** for the whole ride. The app stores reduced-size copies on your iPhone. It leaves the originals alone and excludes journal photos from GPX files and the share card.
+
+Stops are estimates. The app needs at least 90 seconds of consistent GPS at one place while recording in cycling mode. Missing signals, a manual pause or Low power can leave gaps. Short pauses still count toward total time. Older rides retain their statistics and tracks without an invented stop count.
 
 ## Explore nearby in 1.5
 
@@ -38,7 +46,7 @@ Planning works offline within one included region at a time. Extra PMTiles files
 | Taking a spontaneous walk | Tap **Park & Explore** while recording. Check the bike pin, then walk. **Retrace** shows your recorded path back. At the bike, tap **Resume ride**. Cycling distance stays where you left it. |
 | Running late | On the built-in Het Leen route, **Plan → Make up time** suggests shorter lunch or photo stops while keeping the walk. Review the new return time before applying changes. You can undo them. |
 | Saving power | **Ride guidance → Low power** reduces map refreshes and requests fewer cycling GPS updates. Short movements may be missed. Walking keeps its usual GPS settings. |
-| After the ride | Open **Rides → Replay ride** to follow your recording and revisit guide photos where available. **Share card** previews an image with the route outline, date, title and stats. Walking stats require a recorded walk. |
+| After the ride | Open **Rides → Ride recap** to follow your recording and revisit guide photos where available. **Share card** previews an image with the route outline, date, title and stats. Walking stats require a recorded walk. |
 
 ## Try the walk
 
@@ -56,7 +64,7 @@ On a live ride, the app can save your bike’s location with a recent, accurate 
 
 1. Open **Routes → Import GPX or trip**. A cycling GPX from cycle.travel works. You can also start from **Rides → Use as route**, which uses the geometry of a previous recording, or **Customize Het Leen** for a copy of the guide.
 2. Choose **Add walk → Free walk** to explore without a trail file. Tap the cycling line or drag the slider to choose a stop, then give it a name and set aside time. With **Import walking GPX**, the app proposes a nearby stop based on the start of your walk. Review the pin and the return path. If the walk starts over 150 m from the ride, attach it manually to a stop after checking the connection.
-3. Enter your departure, pace and target return. **Save & open route** keeps this trip on the phone. **Plan** shows arrival estimates, notes and photos. The original guide uses Belgian time. Custom trips use the iPhone’s clock.
+3. Choose a cycling speed and allow time for each stop. **Save & open route** keeps the trip on your phone. In **Plan**, **From start** shows how far into the day each stop falls. **Clock preview** lets you try a departure time. The original guide uses Belgian time. Custom trips use the iPhone’s clock.
 4. Tap a saved route to switch. Search by route or stop, filter **Ride & walk**, or use **…** to edit, duplicate or delete. Finish an active ride or preview before switching. Each route keeps its own visited stops and parking pin.
 5. In **Plan → Share trip**, choose **Interactive trip** for a complete `.hetleen` file. **Export GPX** shares the bike path and waypoints. **Ride & walks · GPX** includes separate tracks labeled cycling and walking. Use the interactive file to keep free walks, timing, photos and notes. When building a plan from a recording, review the start and end locations before sharing.
 
@@ -64,9 +72,15 @@ A single GPX can include both activities. Supply a cycling track and separate tr
 
 Imports accept GPX tracks and routes up to 12 MB and `.hetleen` plans up to 24 MB. Separate GPX track segments stay separate. The app draws the supplied route without adding shortcuts across gaps.
 
+## Live arrivals
+
+Tap **Start ride** whenever you set off. The app keeps the saved plan unchanged and uses your actual start for this ride. Tap the arrival strip below the speedometer for all stop times. Tap a map time or pin to compare the latest estimate with the initial one. At wide zoom levels some times hide to keep pins clear.
+
+The forecast starts at your planned speed. Once the app has enough cycling data, it gives the last three moving minutes 75% of the weight and the full moving average 25%. It uses distance along the route and includes breaks before each stop. A longer walk or an unplanned pause pushes later arrivals back without changing your cycling speed. Estimates assume you follow the route and exclude detours back to it.
+
 ## Read the map
 
-**Map & layers** offers Explore, Ride and Night styles. Blue lines and F numbers identify cycle highways in the installed map data. Turn these on or off separately from signed routes, the walking network, road surfaces and nearby services. A highlight does not guarantee that a route is open or separated from traffic. Use **Map key** to read the markings. Choose a centred camera, look ahead along the route or tilt the map into perspective. Slide two fingers up or down to adjust the tilt. Tap **2D** to flatten the view. **Lock map gestures** prevents accidental changes.
+**Map & layers** offers Atlas, Blueprint, Contrast, Explore, Ride and Night styles. Blue lines and F numbers identify cycle highways in the installed map data. Turn these on or off separately from signed routes, the walking network, road surfaces and nearby services. A highlight does not guarantee that a route is open or separated from traffic. Use **Map key** to read the markings. Choose a centred camera, look ahead along the route or tilt the map into perspective. Slide two fingers up or down to adjust the tilt. Tap **2D** to flatten the view. **Lock map gestures** prevents accidental changes.
 
 The app includes [offline vector maps](Maps/README.md) around **Eeklo, Gent and Mechelen**. For another region, open **Map & layers → Offline maps** and import a compatible PMTiles file or download one by direct HTTPS link. Outside saved coverage the GPX line remains visible without the street map. A warning appears on the route card when the cycling and walking tracks do not all fit in a single saved region.
 

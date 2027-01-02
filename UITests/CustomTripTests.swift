@@ -36,6 +36,12 @@ import XCTest
         app.tabBars.buttons["Plan"].tap()
         XCTAssertTrue(app.buttons["tripPlanEdit"].waitForExistence(timeout:5))
         capture("Personal day plan")
+        let timing = app.segmentedControls["tripTimingDisplay"]
+        XCTAssertTrue(app.staticTexts["START ANYTIME"].waitForExistence(timeout:5))
+        timing.buttons["Clock preview"].tap()
+        XCTAssertTrue(app.staticTexts["CLOCK PREVIEW"].waitForExistence(timeout:5))
+        timing.buttons["From start"].tap()
+        XCTAssertTrue(app.staticTexts["START ANYTIME"].waitForExistence(timeout:5))
 
         press("tripPlanEdit")
         let name = app.textFields["tripTitle"]
@@ -110,6 +116,41 @@ import XCTest
         press("tripShare")
         XCTAssertTrue(app.buttons["shareMixed"].waitForExistence(timeout:6))
         capture("Mixed GPX export")
+    }
+
+    func testCompareCyclingMapChoices() {
+        app.launchArguments = ["-AppleLanguages","(en)","-isolatedTrips"]
+        app.launch()
+        press("layers")
+        let themes = ["explore","ride","night","atlas","blueprint","contrast"]
+        let original = themes.first { app.buttons[$0].isSelected } ?? "explore"
+        for choice in ["atlas","blueprint","contrast"] {
+            press(choice)
+            XCTAssertTrue(app.buttons[choice].isSelected)
+            press("closeSheet")
+            XCTAssertTrue(app.buttons["perspective"].waitForExistence(timeout:6))
+            press("layers")
+            XCTAssertTrue(app.buttons[choice].waitForExistence(timeout:6))
+            XCTAssertTrue(app.buttons[choice].isSelected)
+        }
+        press(original)
+        press("closeSheet")
+    }
+
+    func testAtlasKeyDistinguishesRoutesAndPaths() {
+        app.launchArguments = ["-AppleLanguages","(en)","-isolatedTrips","-theme","atlas"]
+        app.launch()
+        press("layers")
+        XCTAssertTrue(app.buttons["atlas"].waitForExistence(timeout:8))
+        XCTAssertTrue(app.buttons["atlas"].isSelected)
+        let key = app.buttons["mapKey"].firstMatch
+        if !key.isHittable { app.swipeUp() }
+        press("mapKey")
+        XCTAssertTrue(app.navigationBars["Map key"].waitForExistence(timeout:8))
+        for label in ["National or international route","Regional cycle route","Local cycle route","Cycleway"] {
+            XCTAssertTrue(app.staticTexts[label].waitForExistence(timeout:4),label)
+        }
+        capture("Atlas map key")
     }
 
     func testCycleHighwaysToggle() {

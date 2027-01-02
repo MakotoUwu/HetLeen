@@ -17,7 +17,7 @@ struct Dashboard: View {
             .onChange(of:ride.browsing) { expanded = false }
         }
         .confirmationDialog(t("Finish ride?","Завершити поїздку?"), isPresented:$ending,titleVisibility:.visible) {
-            if ride.workout.samples.count >= 2 {
+            if ride.workout.canSave {
                 Button(t("Save to rides","Зберегти поїздку")) { ride.finish(context:context,save:true) }
             }
             Button(t("Discard recording","Видалити запис"),role:.destructive) { ride.finish(context:context,save:false) }
@@ -96,7 +96,11 @@ struct Dashboard: View {
                 HStack {
                     Button { ride.tab = 1 } label: { Label(t("Stops","Зупинки"),systemImage:"list.bullet") }
                     Spacer()
-                    Text(clock(trip.departure)+" – "+clock(trip.endOfDay))
+                    if ride.previewClockID == trip.id {
+                        Text(clock(trip.departure)+" – "+clock(trip.endOfDay))
+                    } else {
+                        Text(t("Start anytime","Старт будь-коли")).foregroundStyle(.secondary)
+                    }
                     Spacer()
                     TripShareButton(trip:trip).labelStyle(.iconOnly)
                 }
@@ -220,7 +224,7 @@ struct Dashboard: View {
                     Label(ride.restoring ? t("Ride recovered","Запис відновлено") :
                             ride.paused ? t("Paused","Пауза") :
                             ride.stale ? t("Waiting for GPS","Очікуємо GPS") :
-                            ride.autoStopped ? t("Auto-paused","Автопауза") :
+                            ride.autoStopped ? t("Stopped · recording","Зупинка · запис триває") :
                             "GPS ±\(Int(ride.accuracy)) " + t("m","м"),systemImage:"location.fill")
                         .font(.caption.bold()).foregroundStyle(Color.accent)
                     ProgressView(value:min(1,ride.progress/ride.track.length))
@@ -232,6 +236,9 @@ struct Dashboard: View {
                 DataPoint(value:String(format:"%.1f",ride.currentSpeed),name:t("km/h","км/год"))
                 DataPoint(value:String(format:"%.1f",ride.ridden/1000),name:t("km ridden","км пройдено"))
                 DataPoint(value:String(format:"%.1f",ride.remaining/1000),name:t("km left","км лишилося"))
+            }
+            if !ride.previewing && !ride.offRoute && !ride.restoredWalking, let next = ride.nextArrival {
+                ArrivalStrip(next:next)
             }
             if ride.restoredWalking {
                 Button { ride.panel = .parking } label: {
@@ -253,6 +260,37 @@ struct Dashboard: View {
                     .accessibilityIdentifier("end")
             }
         }
+    }
+}
+
+private struct ArrivalStrip: View {
+    @Environment(Ride.self) private var ride
+    let next: Checkpoint
+    var body: some View {
+        let times = ride.schedule
+        let final = next.id == ride.track.stops.count - 1 && times.eta(next) == times.finish
+        Button {
+            ride.showTabs = true
+            ride.tab = 1
+        } label: {
+            HStack(spacing:8) {
+                Image(systemName:final ? "flag.checkered" : "clock")
+                Text(final ? t("Finish","Фініш") : next.title).lineLimit(1)
+                Spacer(minLength:0)
+                Text(times.time(next)).bold()
+                if !final {
+                    Divider().frame(height:17).padding(.horizontal,3)
+                    Image(systemName:"flag.checkered").accessibilityLabel(t("Finish","Фініш"))
+                    Text(clock(times.finish)).bold()
+                }
+                Image(systemName:"chevron.right").font(.caption2.bold())
+            }
+            .font(.subheadline.weight(.medium)).monospacedDigit()
+            .foregroundStyle(Color.accent)
+            .padding(.horizontal,14).frame(minHeight:44)
+            .background(Color.accent.opacity(0.09),in:RoundedRectangle(cornerRadius:15))
+        }.buttonStyle(.plain).accessibilityIdentifier("liveArrivals")
+            .accessibilityHint(t("Open all stop times","Відкрити час усіх зупинок"))
     }
 }
 
@@ -304,7 +342,7 @@ struct Guidance: View {
                         .font(.system(size:23,weight:.heavy,design:.rounded))
                     Text(access ? (arrived ? t("Return to Blue-bike","До Blue-bike") : distanceText(ride.accessDistance ?? 0)+" → 98") :
                             off ? distanceText(ride.deviation)+t(" from route"," від маршруту") :
-                            turn.map { distanceText($0.distance) + "  ·  " + target.junction } ?? ((near != nil && !walkingStop ? t("View stop","Про зупинку") : target.title) + "  ·  " + clock(ride.eta(target))))
+                            turn.map { distanceText($0.distance) + "  ·  " + target.junction } ?? ((near != nil && !walkingStop ? t("View stop","Про зупинку") : target.title) + "  ·  " + ride.schedule.time(target)))
                         .font(.system(size:14,weight:.semibold)).foregroundStyle(.white.opacity(0.9))
                 }.lineLimit(1).minimumScaleFactor(0.65)
                 Spacer(minLength:1)

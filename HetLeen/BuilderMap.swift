@@ -3,6 +3,8 @@ import SwiftUI
 
 struct BuilderMap: UIViewRepresentable {
     let pack: MapPack
+    let style: VectorStyle
+    let showTrails: Bool
     let graph: BuilderGraph
     let draft: BuilderDraft
     let result: BuilderResult
@@ -30,8 +32,7 @@ struct BuilderMap: UIViewRepresentable {
 
     init(_ config: BuilderMap) {
         state = config
-        let theme = VectorStyle(theme:.explore,networks:false,surfaces:false,trails:false,amenities:true,version:0,highways:false)
-        file = try? theme.write(packs:[config.pack])
+        file = try? config.style.write(packs:[config.pack])
         map = MLNMapView(frame:CGRect(x:0,y:0,width:390,height:490),styleURL:file)
         super.init(frame:.zero)
         clipsToBounds = true
@@ -78,6 +79,7 @@ struct BuilderMap: UIViewRepresentable {
     func refresh(_ next: BuilderMap) {
         let old = state
         state = next
+        if old.showTrails != next.showTrails { map.style?.setWalkingLayers(visible:next.showTrails) }
         if old.draft != next.draft { rebuild() }
         if old.draft.activeWalk != next.draft.activeWalk || old.recenter != next.recenter { fit(animated:true) }
     }
@@ -108,19 +110,29 @@ struct BuilderMap: UIViewRepresentable {
 
     func mapView(_ mapView:MLNMapView,didFinishLoading style:MLNStyle) {
         lines.removeAll()
-        for (name,color) in [("ride",Color.trail),("walk",Color.violet)] {
+        state.style.installSymbols(in:style)
+        style.setWalkingLayers(visible:state.showTrails)
+        let night = state.style.theme == .night
+        for name in ["ride","walk"] {
             let source = MLNShapeSource(identifier:name,shape:nil,options:nil)
             style.addSource(source)
             lines.append(source)
+            if name == "ride" {
+                state.style.addCyclingStroke(.edge,in:style,source:source,name:"ride-rim")
+                state.style.addCyclingStroke(.center,in:style,source:source,name:"ride-line")
+                state.style.reserveTrack(in:style,source:source,name:"ride-space")
+                continue
+            }
             for rim in [true,false] {
                 let layer = MLNLineStyleLayer(identifier:name+(rim ? "-rim" : "-line"),source:source)
-                layer.lineColor = NSExpression(forConstantValue:rim ? UIColor.white : UIColor(color))
+                layer.lineColor = NSExpression(forConstantValue:rim ? (night ? UIColor.black : .white) : UIColor(Color.violet))
                 layer.lineWidth = NSExpression(forConstantValue:rim ? 9.5 : 6)
                 layer.lineCap = NSExpression(forConstantValue:"round")
                 layer.lineJoin = NSExpression(forConstantValue:"round")
-                if name == "walk" && !rim { layer.lineDashPattern = NSExpression(forConstantValue:[1.1,1.6]) }
+                if !rim { layer.lineDashPattern = NSExpression(forConstantValue:[1.1,1.6]) }
                 style.addLayer(layer)
             }
+            state.style.reserveTrack(in:style,source:source,name:name+"-space")
         }
         draw()
     }

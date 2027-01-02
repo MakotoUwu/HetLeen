@@ -10,10 +10,13 @@ struct WalkLog: Codable, Equatable, Sendable {
     private(set) var distance = 0.0
     private var needsAnchor = true
     var samples: [Sample] = []
+    private(set) var outings: [Int]?
 
     mutating func begin(at point: Geo?, time: Date?) {
         end()
         start = samples.count
+        if outings == nil { outings = samples.isEmpty ? [] : [0] }
+        if outings?.last != samples.count { outings?.append(samples.count) }
         if let point, let time {
             _ = record(point, at: time, accuracy: 0, speed: -1)
         }

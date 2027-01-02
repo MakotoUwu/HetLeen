@@ -175,40 +175,63 @@ private struct MemoryClock {
 
 private struct ReplayPlayer: View {
     let drawing: MemoryDrawing
+    let moments: [RideMoment]
     @Binding var clock: MemoryClock
+    @Binding var selected: RideMoment?
+    let onSelect:(RideMoment)->Void
+    @State private var paper = false
 
     var body: some View {
-        TimelineView(.animation(minimumInterval:1 / 60, paused:clock.start == nil)) { context in
+        TimelineView(.animation(minimumInterval:1 / 30, paused:clock.start == nil)) { context in
             let fraction = clock.fraction(context.date)
             let frame = drawing.replay.frame(fraction)
             VStack(spacing:0) {
-                HStack {
-                    Label(frame.walking ? t("Walking","Пішки") : t("Cycling","Велосипедом"),
-                          systemImage:frame.walking ? "figure.walk" : "bicycle")
-                        .foregroundStyle(frame.walking ? Ink.walk : Ink.bike)
-                    Spacer()
-                    Text(km(frame.bikeMeters + frame.walkMeters)).monospacedDigit()
-                }.font(.subheadline.weight(.semibold)).padding(.top,17)
-                MemoryRoute(drawing:drawing, frame:frame).frame(height:193)
-                HStack(spacing:14) {
-                    Button { clock.toggle() } label: {
+                Group {
+                    if paper {
+                        MemoryRoute(drawing:drawing, frame:frame).padding(10).background { MemoryPaper() }
+                    } else {
+                        RecapMap(replay:drawing.replay,frame:frame,moments:moments,selected:selected?.id,
+                                 onSelect:onSelect,fallback:{ paper = true })
+                    }
+                }.frame(height:246)
+                HStack(spacing:12) {
+                    Button {
+                        selected = nil
+                        clock.toggle()
+                    } label: {
                         Image(systemName:clock.start != nil ? "pause.fill" : (fraction >= 1 ? "arrow.counterclockwise" : "play.fill"))
                             .font(.body.bold()).frame(width:44,height:44)
-                            .foregroundStyle(Ink.forest).background(Ink.bike,in:.circle)
+                            .foregroundStyle(Color.accent).background(Color.accent.opacity(0.11),in:.circle)
                     }.accessibilityLabel(clock.start != nil ? t("Pause","Пауза") : t("Play","Відтворити"))
-                    Slider(value:Binding(get:{ fraction },set:{ clock.seek($0) }), in:0...1)
-                        .tint(Ink.bike).accessibilityLabel(t("Ride progress","Перебіг поїздки"))
-                }.padding(.bottom,16)
-            }
-            .foregroundStyle(.white).padding(.horizontal,18)
-            .background { MemoryPaper() }.clipShape(RoundedRectangle(cornerRadius:26))
-            .onChange(of:fraction >= 1) { if fraction >= 1 { clock.seek(1) } }
+                        .accessibilityIdentifier("recapPlay")
+                    VStack(spacing:0) {
+                        HStack {
+                            if let selected {
+                                Text(selected.title).lineLimit(1)
+                                Spacer(minLength:6)
+                                Text(selected.date,style:.time)
+                            } else {
+                                Label(frame.walking ? t("Walking","Пішки") : t("Cycling","Їзда"),
+                                      systemImage:frame.walking ? "figure.walk" : "bicycle")
+                                Spacer(minLength:6)
+                                Text(distanceText(frame.walking ? frame.walkMeters : frame.bikeMeters))
+                            }
+                        }.font(.subheadline.weight(.semibold)).monospacedDigit()
+                        Slider(value:Binding(get:{ fraction },set:{ clock.seek($0); selected = nil }),in:0...1)
+                            .tint(frame.walking ? Color.violet : Color.accent)
+                            .accessibilityLabel(t("Ride progress","Перебіг поїздки"))
+                    }
+                }.padding(.horizontal,15).padding(.top,11).padding(.bottom,7)
+            }.background(Color(uiColor:.secondarySystemGroupedBackground))
+                .clipShape(RoundedRectangle(cornerRadius:24))
+                .onChange(of:fraction >= 1) { if fraction >= 1 { clock.seek(1) } }
         }
     }
 }
 
 struct MemoryView: View {
     let source: MemorySource
+    var saved: SavedRide? = nil
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -216,38 +239,68 @@ struct MemoryView: View {
     @State private var failed = false
     @State private var clock = MemoryClock()
     @State private var card = false
+    @State private var selected: RideMoment?
+    @State private var summary: RideSummary?
+    private var moments: [RideMoment] { summary?.moments ?? [] }
 
     var body: some View {
         NavigationStack {
-            Group {
-                if let drawing {
-                    ScrollView {
-                        VStack(alignment:.leading, spacing:18) {
-                            VStack(alignment:.leading,spacing:3) {
-                                Text(source.date,format:.dateTime.weekday(.wide).day().month(.wide).year())
-                                    .font(.subheadline).foregroundStyle(.secondary)
-                                Text(source.title).font(.largeTitle.bold()).lineLimit(2).minimumScaleFactor(0.75)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment:.leading,spacing:18) {
+                        VStack(alignment:.leading,spacing:3) {
+                            Text(source.date,format:.dateTime.weekday(.wide).day().month(.wide).year())
+                                .font(.subheadline).foregroundStyle(.secondary)
+                            Text(source.title).font(.largeTitle.bold()).lineLimit(2).minimumScaleFactor(0.75)
+                        }.id("top")
+                        if let drawing {
+                            ReplayPlayer(drawing:drawing,moments:moments,clock:$clock,selected:$selected) { moment in
+                                seek(moment)
+                                scroll(proxy,to:"moment-\(moment.id)",anchor:.center)
                             }
-                            ReplayPlayer(drawing:drawing, clock:$clock)
-                            metrics
-                            if source.walk != nil && drawing.replay.walk == nil {
-                                Text(t("Walking trace unavailable.", "Трек прогулянки недоступний."))
-                                    .font(.footnote).foregroundStyle(.secondary)
-                            }
-                            if !drawing.replay.stops.isEmpty { photos(drawing.replay) }
-                        }.padding(.horizontal,20).padding(.bottom,24)
-                    }
-                    .sheet(isPresented:$card) { MemoryShare(source:source, drawing:drawing) }
-                } else if failed {
-                    ContentUnavailableView(t("No route to replay","Немає маршруту для перегляду"),
-                                           systemImage:"point.topleft.down.to.point.bottomright.curvepath",
-                                           description:Text(t("This recording has no connected GPS points.", "Немає послідовних точок GPS.")))
-                } else { ProgressView() }
+                            .onDisappear { clock.seek(clock.fraction(.now)) }
+                        } else if failed {
+                            ContentUnavailableView(t("No cycling trace","Немає велотреку"),
+                                systemImage:"point.topleft.down.to.point.bottomright.curvepath",
+                                description:Text(t("Your saved statistics and journal are below.", "Статистика та щоденник доступні нижче.")))
+                        } else {
+                            ProgressView().frame(maxWidth:.infinity).frame(height:250)
+                        }
+                        if let saved {
+                            RecapStats(saved:saved,summary:summary)
+                            RecapJournal(saved:saved,moments:moments) { moment in
+                                seek(moment)
+                                scroll(proxy,to:"top",anchor:.top)
+                            }.id("journal")
+                        } else { metrics }
+                        if let drawing, source.walk != nil && drawing.replay.walk == nil {
+                            Text(t("Walking trace unavailable.", "Трек прогулянки недоступний."))
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                        if let drawing, !drawing.replay.stops.isEmpty {
+                            photos(drawing.replay) { scroll(proxy,to:"top",anchor:.top) }
+                        }
+                    }.padding(.horizontal,20).padding(.bottom,32)
+                }
+                .background(Color(uiColor:.systemGroupedBackground))
+                #if DEBUG && targetEnvironment(simulator)
+                .onReceive(NotificationCenter.default.publisher(for:Notification.Name("recapDemoJournal"))) { _ in
+                    clock.seek(1)
+                    scroll(proxy,to:"journal",anchor:.top)
+                }
+                .onReceive(NotificationCenter.default.publisher(for:Notification.Name("recapDemoReturn"))) { _ in
+                    if let first = moments.first { seek(first) }
+                    scroll(proxy,to:"top",anchor:.top)
+                }
+                #endif
             }
-            .navigationTitle(t("Ride replay","Перегляд поїздки")).navigationBarTitleDisplayMode(.inline)
+            .sheet(isPresented:$card) {
+                if let drawing { MemoryShare(source:source,drawing:drawing) }
+            }
+            .navigationTitle(t("Ride recap","Підсумки поїздки")).navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement:.cancellationAction) {
-                    Button(t("Done","Готово")) { dismiss() }
+                    Button(t("Done","Готово")) { dismiss() }.accessibilityIdentifier("recapDone")
                 }
                 ToolbarItem(placement:.primaryAction) {
                     Button { clock.seek(clock.fraction(.now)); card = true } label: {
@@ -258,6 +311,7 @@ struct MemoryView: View {
         }
         .task {
             let source = source
+            summary = saved?.rideSummary
             let result = await Task.detached(priority:.userInitiated) {
                 try? MemoryReplay(ride:source.bike, walking:source.walk)
             }.value
@@ -274,11 +328,24 @@ struct MemoryView: View {
                 return
             }
             #endif
-            if !reduceMotion { clock.toggle() } else { clock.seek(1) }
+            if !reduceMotion {
+                clock.seconds = 10
+                try? await Task.sleep(for:.milliseconds(550))
+                if !Task.isCancelled && selected == nil && clock.offset == 0 && clock.start == nil { clock.toggle() }
+            } else { clock.seek(1) }
         }
         .onChange(of:phase) {
             if phase != .active { clock.seek(clock.fraction(.now)) }
         }
+    }
+
+    private func seek(_ moment:RideMoment) {
+        clock.seek(moment.fraction)
+        selected = moment
+    }
+
+    private func scroll(_ proxy:ScrollViewProxy, to id:String, anchor:UnitPoint) {
+        withAnimation(reduceMotion ? nil : .smooth(duration:0.42)) { proxy.scrollTo(id,anchor:anchor) }
     }
 
     private var metrics: some View {
@@ -299,13 +366,13 @@ struct MemoryView: View {
             .accessibilityElement(children:.combine)
     }
 
-    private func photos(_ replay: MemoryReplay) -> some View {
+    private func photos(_ replay: MemoryReplay, jump: @escaping () -> Void) -> some View {
         VStack(alignment:.leading, spacing:10) {
             Text(t("Places you passed","Місця на твоєму шляху")).font(.headline)
             ScrollView(.horizontal) {
                 HStack(alignment:.top,spacing:12) {
                     ForEach(replay.stops) { stop in
-                        Button { clock.seek(replay.fraction(at:stop)) } label: {
+                        Button { selected = nil; clock.seek(replay.fraction(at:stop)); jump() } label: {
                             VStack(alignment:.leading,spacing:6) {
                                 Photo(key:Picture.key(stop.id)).frame(width:151,height:102)
                                     .clipShape(RoundedRectangle(cornerRadius:15))

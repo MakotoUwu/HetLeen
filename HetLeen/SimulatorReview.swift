@@ -11,6 +11,7 @@ import QuartzCore
         guard let i = args.firstIndex(of:"-ReviewSections"), i+1 < args.count else { return "" }
         return args[i+1]
     }
+    static var reviewsMap: Bool { ["cartography","atlasTour","recapFilm"].contains(sections) }
     static let directory = URL.documentsDirectory
     static func mark(_ name:String) {
         try? String(Date().timeIntervalSince1970).write(to:directory.appendingPathComponent("clip-"+name),atomically:true,encoding:.utf8)
@@ -86,6 +87,65 @@ import QuartzCore
 
     static func run(_ ride:Ride,_ context:ModelContext) async {
         guard !sections.isEmpty else { return }
+        if sections == "recapFilm" || sections == "recapTest" {
+            await recap(ride,context)
+            return
+        }
+        if sections == "arrivals" {
+            do { try await reviewArrivals(ride,context) } catch { mark("failed") }
+            return
+        }
+        if reviewsMap {
+            await sleep(2)
+            guard let view = Atlas.reviewMap else { mark("missing-map"); return }
+            let city = Geo(51.0300,4.4862)
+            func hold(_ scene: String, _ seconds: Double) async {
+                await sleep(seconds)
+                try? view.reviewPosition.write(to:directory.appendingPathComponent("position-"+scene),atomically:true,encoding:.utf8)
+                mark(scene)
+                for _ in 0..<600 {
+                    if Task.isCancelled || FileManager.default.fileExists(atPath:directory.appendingPathComponent("next-"+scene).path) { return }
+                    await sleep(0.08)
+                }
+            }
+            if sections == "atlasTour" {
+                func shot(_ scene:String, _ point:Geo, _ zoom:Double, _ pitch:Double = 0, ease:Bool = true) async {
+                    view.reviewCamera(at:point,zoom:zoom,pitch:pitch,animated:ease)
+                    await hold(scene,ease ? 2.3 : 1.6)
+                }
+                let highway = Geo(51.0301,4.4907)
+                await shot("wide",city,12,ease:false)
+                await shot("city",city,13.5)
+                await shot("close",highway,15)
+                await shot("detail",highway,16)
+                await shot("tilt",highway,16,54)
+                await shot("look",highway,14,54)
+                await shot("zemst",Geo(50.99043,4.47190),14.5,ease:false)
+                await shot("rural",Geo(51.074966,4.423282),14.5,ease:false)
+                ride.showRoute()
+                await sleep(1.6)
+                await shot("ride",Track.loop.at(700),14,ease:false)
+                ride.walk()
+                await hold("walk",2)
+                mark("done")
+                return
+            }
+            view.reviewCamera(at:city,zoom:13.35,pitch:0)
+            await hold("mechelen",1.8)
+            view.reviewCamera(at:city,zoom:14.15,pitch:52,heading:0,animated:true)
+            await hold("tilt",2.1)
+            view.reviewCamera(at:Geo(51.1766,3.5765),zoom:13.75,pitch:0)
+            await hold("eeklo",1.6)
+            ride.showRoute()
+            await sleep(1.3)
+            view.reviewCamera(at:Track.loop.at(700),zoom:14.0,pitch:0)
+            await hold("route",1.3)
+            ride.panel = .maps
+            await hold("picker",1.1)
+            ride.panel = nil
+            mark("done")
+            return
+        }
         let defaults = UserDefaults.standard
         let keys = ["theme","camera","pitch","surfaces","locked","liveActivity","plan","rideSaver","voiceTurns","hapticTurns","discover",
                     "suggestRide","trails","highways","networks","amenities"]
@@ -415,6 +475,189 @@ import QuartzCore
             await sleep(12.2)
             mark("08-end")
         }
+        mark("done")
+    }
+
+    // Exercise the real save and recap path with a repeatable in-memory day.
+    private static func recap(_ ride:Ride,_ context:ModelContext) async {
+        let loop = Track.loop
+        let film = sections == "recapFilm"
+        ride.showRoute()
+        func hold(_ key:String, after delay:Double) async {
+            await sleep(delay)
+            mark(key)
+            for _ in 0..<600 {
+                if Task.isCancelled || FileManager.default.fileExists(atPath:directory.appendingPathComponent("next-"+key).path) { return }
+                await sleep(0.08)
+            }
+        }
+        if film {
+            await sleep(2)
+            guard let map = Atlas.reviewMap else { mark("missing-map"); return }
+            for (name,m,z,p) in [("route",790.0,13.7,0.0),("close",790,15.6,0),("perspective",790,16,53),
+                                 ("canal",19000,15.4,0),("finishRoad",23200,16,0)] {
+                map.reviewCamera(at:loop.at(m),zoom:z,pitch:p,animated:name == "close" || name == "perspective")
+                await hold(name,after:2)
+            }
+        }
+        ride.start()
+        let start = Calendar.current.startOfDay(for:Date()).addingTimeInterval(11*3600+20*60)
+        let walkingPoint = loop.stops[12]
+        var day = Workout()
+        day.started = start
+        day.breakLog = BreakLog()
+        let pause = [3:480,7:360,9:300]
+        var offset = 0.0
+        for i in loop.points.indices {
+            let point = loop.points[i]
+            let m = loop.chain[i]
+            let date = start.addingTimeInterval(m/4.2+offset)
+            day.samples.append(Sample(point:point,time:date,elevation:nil,newSegment:i == 0))
+            guard let stop = loop.stops.first(where:{ $0.meters <= m && day.arrived[$0.id] == nil }) else { continue }
+            day.arrived[stop.id] = date
+            if let delay = pause[stop.id] {
+                for n in stride(from:0,through:delay,by:10) {
+                    day.breakLog?.observe(stop.point,at:date.addingTimeInterval(Double(n)),accuracy:4,speed:0)
+                }
+                day.breakLog?.end()
+                offset += Double(delay)
+            } else if stop.id == walkingPoint.id, let walk = ParkData.walk {
+                var log = WalkLog()
+                log.begin(at:nil,time:nil)
+                for distance in stride(from:0.0,through:walk.length,by:6) {
+                    _ = log.record(walk.at(distance),at:date.addingTimeInterval(70+distance/1.12),accuracy:4,speed:1.12)
+                }
+                log.end()
+                day.walks = log
+                offset += walk.length/1.12+150
+            } else { continue }
+            day.samples.append(Sample(point:point,time:start.addingTimeInterval(m/4.2+offset),elevation:nil,newSegment:true))
+        }
+        day.distance = loop.length
+        day.progress = loop.length
+        day.moving = loop.length/4.2
+        day.gain = 36
+        ride.workout = day
+        ride.now = start.addingTimeInterval(day.moving+offset)
+        ride.position = loop.points.last
+        ride.accuracy = 4
+        ride.lastFix = max(Date().addingTimeInterval(60),ride.now)
+        ride.visited = Set(day.arrived.keys)
+        ride.overview()
+        guard film else { return }
+        await hold("arrived",after:1.5)
+        ride.finish(context:context,save:true)
+        guard let saved = ride.finishedRide, let summary = saved.rideSummary else { mark("no-save"); return }
+        var album = [(Int,Data)]()
+        for entry in summary.moments {
+            let photoKeys = entry.kind == .walk ? ["park","tower","pond"] :
+                entry.kind == .stop ? [[ "forest" ],[ "bridge","lieve" ],[ "canal" ]][min(entry.id,2)] : []
+            for key in photoKeys {
+                if let data = try? Data(contentsOf:resource(key+".jpg")) { album.append((entry.id,data)) }
+            }
+        }
+        RecapJournal.seed(saved,photos:album)
+        try? context.save()
+        await hold("play",after:2.5)
+        await hold("routeDone",after:7.2)
+        post("recapDemoJournal")
+        await hold("journal",after:1)
+        post("recapDemoOpen",1)
+        await hold("photo",after:1.1)
+        post("recapDemoClose")
+        await sleep(0.85)
+        post("recapDemoReturn")
+        await hold("return",after:0.95)
+        mark("done")
+    }
+
+    // A saved trip, a different actual start, and two stretches of simulated GPS.
+    private static func reviewArrivals(_ ride:Ride,_ context:ModelContext) async throws {
+        let loop = Track.loop
+        let stops = [0,3,7,9,12,14].map { i in
+            let p = loop.stops[i]
+            return TripStop(title:p.title, note:p.notes, meters:p.meters,minutes:Plan().stop(i),
+                            walk:i == 12 ? ParkData.walk : nil)
+        }
+        let trip = try Trip(title:"Het Leen",track:loop,stops:stops,departure:540,pace:15)
+        ride.selectTrip(trip)
+        let cal = Calendar.current
+        let start = cal.startOfDay(for:Date().addingTimeInterval(86400)).addingTimeInterval(11*3600+20*60)
+        var time = start, distance = 0.0
+        func sample(_ rate:Double) {
+            let geo = loop.at(distance)
+            ride.receive(CLLocation(coordinate:geo.cl,altitude:5,horizontalAccuracy:3,verticalAccuracy:2,
+                                    course:loop.bearing(distance),speed:rate,timestamp:time))
+            ride.now = time
+        }
+        func rideSection(_ rate:Double) async {
+            for _ in 0..<18 {
+                distance += 10 * rate
+                time.addTimeInterval(10)
+                sample(rate)
+                await sleep(0.1)
+            }
+        }
+        func hold(_ scene:String) async {
+            await sleep(1.2)
+            let schedule = ride.schedule
+            let values = ride.track.stops.map { schedule.time($0) }.joined(separator:" ")
+            try? (schedule.paceLabel+" "+values).write(to:directory.appendingPathComponent("eta-"+scene),atomically:true,encoding:.utf8)
+            mark(scene)
+            for _ in 0..<600 {
+                if Task.isCancelled || FileManager.default.fileExists(atPath:directory.appendingPathComponent("next-"+scene).path) { return }
+                await sleep(0.08)
+            }
+        }
+        ride.tab = 1
+        await hold("relative")
+        ride.previewClockID = trip.id
+        await hold("clock")
+        ride.tab = 0
+        await hold("before")
+        ride.start()
+        ride.workout.started = start
+        sample(0)
+        await hold("started")
+        ride.showTabs = true
+        ride.tab = 1
+        await hold("actual")
+        await rideSection(5)
+        await hold("fast")
+        await rideSection(2.5)
+        await hold("slow")
+        ride.tab = 0
+        ride.showTabs = false
+        ride.overview()
+        await hold("map")
+        ride.panel = .tripStop(1)
+        await hold("stop")
+        ride.panel = nil
+        await sleep(0.65)
+        ride.panel = .detail
+        await hold("stats")
+        ride.panel = nil
+        await sleep(0.65)
+        ride.finish(context:context,save:false)
+        ride.selectTrip(nil)
+        ride.start()
+        var local = cal
+        local.timeZone = TimeZone(identifier:"Europe/Brussels")!
+        time = local.date(bySettingHour:11,minute:20,second:0,of:start) ?? start
+        ride.workout.started = time
+        distance = 0
+        sample(0)
+        await sleep(0.8)
+        ride.overview()
+        await hold("guideMap")
+        ride.showTabs = true
+        ride.tab = 1
+        await hold("guide")
+        ride.panel = .checkpoint(12)
+        await hold("park")
+        ride.panel = nil
+        await sleep(0.65)
+        ride.finish(context:context,save:false)
         mark("done")
     }
 }

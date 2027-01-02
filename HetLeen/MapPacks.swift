@@ -81,15 +81,36 @@ struct MapPack: Identifiable, Sendable {
 }
 
 enum MapTheme: String, CaseIterable {
-    case explore, ride, night
+    case atlas, blueprint, contrast, explore, ride, night
+    var defaultSurfaces: Bool { self == .atlas }
     var title: String {
         switch self {
         case .explore: t("Explore","Огляд")
         case .ride: t("Ride","Вело")
         case .night: t("Night","Ніч")
+        case .atlas: t("Atlas","Атлас")
+        case .blueprint: t("Blueprint","Лазур")
+        case .contrast: t("Contrast","Контраст")
         }
     }
-    var icon: String { self == .explore ? "leaf.fill" : self == .ride ? "bicycle" : "moon.stars.fill" }
+    var icon: String? {
+        switch self {
+        case .explore: "leaf.fill"
+        case .ride: "bicycle"
+        case .night: "moon.stars.fill"
+        case .atlas, .blueprint, .contrast: nil
+        }
+    }
+    var swatch: Int {
+        switch self {
+        case .explore: 0xDCEAC5
+        case .ride: 0xECF2EA
+        case .night: 0x10342F
+        case .atlas: 0xF9F4DD
+        case .blueprint: 0xDDEEF8
+        case .contrast: 0xECEAED
+        }
+    }
 }
 
 enum ViewMode: String, CaseIterable {
@@ -103,28 +124,49 @@ enum ViewMode: String, CaseIterable {
     }
 }
 
+/// The map and route editor use the same persisted choices. Keep walking
+/// layers loaded so switching modes needs only a visibility change.
+struct MapLayerSettings: DynamicProperty {
+    @AppStorage("theme") var theme = MapTheme.atlas
+    @AppStorage("highways") var highways = true
+    @AppStorage("networks") var networks = true
+    @AppStorage("surfaces") var surfaces: Bool?
+    @AppStorage("trails") var trails = false
+    @AppStorage("amenities") var amenities = true
+    @AppStorage("packVersion") var version = 0
+
+    var style: VectorStyle {
+        VectorStyle(theme:theme,networks:networks,surfaces:surfaces ?? theme.defaultSurfaces,
+                    trails:true,amenities:amenities,version:version,highways:highways)
+    }
+}
+
 struct MapOptions: View {
     @Environment(Ride.self) var ride
-    @AppStorage("theme") var theme = MapTheme.explore
+    @AppStorage("theme") var theme = MapTheme.atlas
     @AppStorage("camera") var camera = ViewMode.perspective
     @AppStorage("highways") var highways = true
     @AppStorage("networks") var networks = true
-    @AppStorage("surfaces") var surfaces = false
+    @AppStorage("surfaces") var surfaces: Bool?
     @AppStorage("trails") var trails = false
     @AppStorage("amenities") var amenities = true
     @AppStorage("locked") var locked = false
     var body: some View {
         Form {
             Section {
-                HStack(spacing:8) {
+                LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:8),count:3),spacing:8) {
                     ForEach(MapTheme.allCases,id:\.self) { style in
                         Button { theme = style } label: {
                             VStack(spacing:6) {
-                                Image(systemName:style.icon).font(.title3.bold())
-                                Text(style.title).font(.subheadline.bold())
-                            }.frame(maxWidth:.infinity,minHeight:70)
+                                if let icon = style.icon {
+                                    Image(systemName:icon).font(.title3.bold())
+                                } else {
+                                    CyclingSwatch(style:style).accessibilityHidden(true)
+                                }
+                                Text(style.title).font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.75)
+                            }.frame(maxWidth:.infinity,minHeight:65)
                                 .foregroundStyle(style == .night ? .mint : Color.pine)
-                                .background(style == .night ? Color(hex:0x10342F) : style == .ride ? Color(hex:0xECF2EA) : Color(hex:0xDCEAC5),in:RoundedRectangle(cornerRadius:15))
+                                .background(Color(hex:style.swatch),in:RoundedRectangle(cornerRadius:15))
                                 .overlay(RoundedRectangle(cornerRadius:15).strokeBorder(Color.accent,lineWidth:theme == style ? 3 : 0))
                         }.buttonStyle(.plain).accessibilityIdentifier(style.rawValue)
                         .accessibilityAddTraits(theme == style ? .isSelected : [])
@@ -140,7 +182,9 @@ struct MapOptions: View {
             Section(t("Layers","Шари")) {
                 Toggle(t("Cycle highways · F routes","Веломагістралі · F"),isOn:$highways).accessibilityIdentifier("highways")
                 Toggle(t("Signed cycle routes","Веломаршрути"),isOn:$networks)
-                Toggle(t("Road surfaces","Дорожнє покриття"),isOn:$surfaces)
+                Toggle(t("Road surfaces","Дорожнє покриття"),isOn:Binding(
+                    get:{ surfaces ?? theme.defaultSurfaces },set:{ surfaces = $0 }))
+                    .accessibilityIdentifier("roadSurfaces")
                 Toggle(t("Walking network","Пішохідна мережа"),isOn:$trails)
                 Toggle(t("Water, cafés & services","Вода, кафе й сервіси"),isOn:$amenities)
             }
@@ -154,25 +198,74 @@ struct MapOptions: View {
     }
 }
 
-struct MapKey: View {
+/// Preview the relative weights and colours used on the map.
+private struct CyclingSwatch: View {
+    let style: MapTheme
     var body: some View {
+        let inks = style.cycling
+        Canvas { ctx, size in
+            var path = Path()
+            path.move(to:CGPoint(x:2,y:5))
+            path.addCurve(to:CGPoint(x:65,y:18),control1:CGPoint(x:23,y:2),control2:CGPoint(x:40,y:20))
+            ctx.stroke(path,with:.color(Color(hex:inks.cycleway)),style:.init(lineWidth:2.3,lineCap:.round))
+            var dots = Path()
+            dots.move(to:CGPoint(x:4,y:19))
+            dots.addLine(to:CGPoint(x:62,y:6))
+            ctx.stroke(dots,with:.color(Color(hex:inks.network)),style:.init(lineWidth:3.6,lineCap:.round,dash:inks.legendDash))
+            var road = Path()
+            road.move(to:CGPoint(x:3,y:14))
+            road.addLine(to:CGPoint(x:24,y:14))
+            road.addLine(to:CGPoint(x:42,y:4))
+            road.addLine(to:CGPoint(x:64,y:4))
+            ctx.stroke(road,with:.color(Color(hex:style == .atlas ? 0xFF9389 : inks.rim)),
+                       style:.init(lineWidth:style == .atlas ? 1.4 : 7,lineCap:.round,lineJoin:.round))
+            ctx.stroke(road,with:.color(Color(hex:inks.highway)),
+                       style:.init(lineWidth:style == .atlas ? 5 : 4,lineCap:.round,lineJoin:.round,
+                                   dash:style == .atlas ? [0.2,11] : []))
+        }.frame(width:68,height:23)
+    }
+}
+
+struct MapKey: View {
+    @AppStorage("theme") var theme = MapTheme.atlas
+    var body: some View {
+        let inks = theme.cycling
         List {
-            key(0x098663,[],t("Cycling track","Велотрек"))
-            key(0x8362CE,[6,4],t("Walking track","Піший трек"))
-            key(0x0874BA,[],t("Cycle highway · F1, F42…","Веломагістраль · F1, F42…"))
-            key(0xE64F49,[2,6],t("Signed cycle route","Позначений веломаршрут"))
-            key(0x5969B1,[2,5],t("Walking network","Пішохідна мережа"))
-            key(0xDB8D34,[6,4],t("Gravel or unpaved","Гравій або ґрунт"))
-            key(0x9B5A4D,[2,3],t("Cobbles","Бруківка"))
-            key(0xBD445C,[7,2],t("Dismount or cycling prohibited","Зійти з велосипеда або рух заборонено"))
+            key(theme == .night ? 0x26C891 : 0x098663,[],t("Cycling track","Велотрек"))
+            key(0x8258C9,[7,7],t("Walking track","Піший трек"))
+            if theme == .atlas {
+                key(inks.highway,[0.2,15],t("Cycle highway · F1, F42…","Веломагістраль · F1, F42…"),width:6)
+                key(CyclingInk.national,[0.3,12],t("National or international route","Національний або міжнародний маршрут"),width:4.7)
+                key(inks.network,inks.legendDash,t("Regional cycle route","Регіональний веломаршрут"))
+                key(CyclingInk.local,[0.2,8.5],t("Local cycle route","Місцевий веломаршрут"),width:3.1)
+            } else {
+                key(inks.highway,[],t("Cycle highway · F1, F42…","Веломагістраль · F1, F42…"),rim:inks.rim)
+                key(inks.network,inks.legendDash,t("Signed cycle route","Позначений веломаршрут"))
+            }
+            key(inks.cycleway,[],t("Cycleway","Велодоріжка"),width:2.5)
+            key(inks.walking,[1,5],t("Walking network","Пішохідна мережа"),width:2.5)
+            key(theme == .atlas ? CyclingInk.gravel : 0xDB8D34,[6,6],t("Gravel or unpaved","Гравій або ґрунт"),width:2.8)
+            // Rounded ends consume one line width of each gap.
+            key(theme == .night ? 0xF3AC92 : 0x9B5A4D,[1.3,5],t("Cobbles","Бруківка"),width:2.6)
+            key(theme == .atlas ? 0xA44C32 : theme == .night ? 0xFF7899 : 0xBD445C,
+                theme == .atlas ? [9.2,4.2] : [6.6,3.4],
+                t("Dismount or cycling prohibited","Зійти з велосипеда або рух заборонено"),width:2)
+            if theme == .atlas {
+                Text(t("Dots show signed routes. These can follow streets shared with cars. Solid blue marks a mapped cycleway.",
+                       "Крапки позначають веломаршрути, які можуть проходити вулицями з автівками. Синя лінія позначає велодоріжку."))
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
             Text(t("Surface and access tags may be missing. Check local signs. Your GPX stays fixed if you leave the route.","Дані про покриття й доступ можуть бути неповні. Стежте за знаками. При відхиленні GPX не змінюється."))
                 .font(.footnote).foregroundStyle(.secondary)
         }.navigationTitle(t("Map key","Легенда карти"))
     }
-    func key(_ color:Int,_ dash:[CGFloat],_ title:String) -> some View {
+    func key(_ color:Int,_ dash:[CGFloat],_ title:String,rim:Int? = nil,width:CGFloat = 4) -> some View {
         HStack(spacing:14) {
-            Path { p in p.move(to:.init(x:0,y:10)); p.addLine(to:.init(x:50,y:10)) }
-                .stroke(Color(hex:color),style:.init(lineWidth:4,lineCap:.round,dash:dash)).frame(width:50,height:20)
+            let path = Path { p in p.move(to:.init(x:0,y:10)); p.addLine(to:.init(x:50,y:10)) }
+            ZStack {
+                if let rim { path.stroke(Color(hex:rim),style:.init(lineWidth:width+3,lineCap:.round)) }
+                path.stroke(Color(hex:color),style:.init(lineWidth:width,lineCap:.round,dash:dash))
+            }.frame(width:50,height:20)
             Text(title)
         }
     }

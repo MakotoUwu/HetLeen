@@ -2,7 +2,13 @@
 
 [Het Leen](../../README.md) · [Українською](../uk.md) · [Map data and photo credits](../../SOURCES.md)
 
-## New in 1.5
+## New in 1.6
+
+- [Atlas on the Het Leen loop](1.6/Atlas.mp4) follows the red cycle highway markings through a translucent route in flat and tilted views.
+- [Start anytime](1.6/Arrivals.mp4) shows a 09:00 preview and an 11:20 departure. Six minutes of simulated GPS readings are compressed to show how a change of pace affects the next five stops.
+- [Ride recap and photo journal](1.6/Recap.mp4) shows a simulated recorded ride and walk. The example journal uses the bundled [guide photos](../../SOURCES.md). Your photos stay on your iPhone.
+
+## From 1.5
 
 The clips show the actual iPhone simulator with example trips and simulated locations. The walking demo compresses the time between locations.
 

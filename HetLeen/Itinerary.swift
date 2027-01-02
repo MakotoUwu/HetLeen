@@ -2,45 +2,54 @@ import SwiftUI
 
 struct Timeline: View {
     @Environment(Ride.self) var ride
-    var live:Bool { ride.active && !ride.previewing }
     var body: some View {
+        let schedule = ride.schedule
         NavigationStack {
             ScrollView {
                 VStack(alignment:.leading,spacing:18) {
                     VStack(alignment:.leading,spacing:9) {
-                        Text(t("RIDE & WALK","ВЕЛОСИПЕДОМ І ПІШКИ")).font(.caption.weight(.heavy)).tracking(1)
+                        Text(schedule.live ? t("LIVE TIMES · BELGIUM","ЧАС У БЕЛЬГІЇ · НАЖИВО") : t("PREVIEW · BELGIUM TIME","ПРИКЛАД · ЧАС У БЕЛЬГІЇ"))
+                            .font(.caption.weight(.heavy)).tracking(1)
                         HStack {
                             Text("Eeklo · Het Leen").font(.system(.title,design:.rounded).bold())
                             Spacer()
                             Image(systemName:"bicycle").font(.title)
                         }
-                        Text(t("All times are local to Belgium","Місцевий час у Бельгії")).font(.subheadline)
+                        if schedule.live {
+                            Label(schedule.paceLabel,systemImage:"speedometer").font(.subheadline.weight(.medium))
+                        } else {
+                            Text(t("Start whenever you like. Arrival times will adjust to your start and cycling speed.",
+                                   "Стартуйте, коли зручно. Час прибуття оновиться з урахуванням старту та швидкості їзди."))
+                                .font(.subheadline)
+                        }
                     }.padding(20).foregroundStyle(.white).background(Color.pine.gradient,in:RoundedRectangle(cornerRadius:24))
                     Button { ride.panel = .plan } label: {
                         HStack {
                             Label(t("Adjust timing","Змінити час"),systemImage:"slider.horizontal.3")
                             Spacer()
-                            Text(clock(ride.plan.departure)+" – "+clock(ride.plan.finish))
+                            Text(clock(schedule.departure)+" – "+clock(schedule.finish)).monospacedDigit()
                             Image(systemName:"chevron.right").font(.caption.bold())
                         }.font(.subheadline.bold())
                     }.accessibilityIdentifier("editTiming")
                     TimingAssistant()
                     MeetupButton()
-                    warnings
+                    warnings(schedule)
                     VStack(spacing:0) {
-                        trip(clock(ride.plan.departure-15),"bicycle","Blue-bike",t("Optional bike rental","Прокат за бажанням"))
+                        if !schedule.live {
+                            trip(clock(schedule.departure-15),"bicycle","Blue-bike",t("Optional bike rental","Прокат за бажанням"))
+                        }
                         ForEach(Track.loop.stops) { s in
-                            stopRow(s)
-                            if s.id == 12 {
-                                let base = ride.eta(s)
+                            stopRow(s,schedule)
+                            if s.id == 12, !schedule.passed(s) {
+                                let base = schedule.eta(s)
                                 if ride.plan.lunchFirst == false { walkRow(base) }
                                 if ride.plan.lunch > 0 {
-                                    trip(clock(base+ride.plan.lunchOffset),"fork.knife","De Bosserie",duration(ride.plan.lunch),.lunch)
+                                    trip(clock(lunchTime(base)),"fork.knife","De Bosserie",duration(ride.plan.lunch),.lunch)
                                 }
                                 if ride.plan.lunchFirst != false { walkRow(base) }
                             }
                         }
-                        trip(clock(finish + 10),"lock.fill",t("Return the bikes","Повернення велосипедів"),"Blue-bike · Eeklo")
+                        trip(clock(schedule.finish + 10),"lock.fill",t("Return the bikes","Повернення велосипедів"),"Blue-bike · Eeklo")
                     }
                 }.padding(.horizontal,20).padding(.bottom,40)
             }
@@ -55,16 +64,20 @@ struct Timeline: View {
             trip(clock(base+ride.plan.walkOffset),"figure.walk","Kabouterpad","1.7 km · "+duration(ride.plan.walkMinutes),.park)
         }
     }
-    var finish:Int { live ? ride.eta(Track.loop.stops.last!) : ride.plan.finish }
-    @ViewBuilder var warnings: some View {
-        let lunch = live ? ride.eta(Track.loop.stops[12]) : ride.plan.planned(Track.loop.stops[12])
-        if lunch + ride.plan.lunchOffset >= 830 && ride.plan.lunch > 0 {
+    private func lunchTime(_ arrival:Int) -> Int {
+        let proposed = arrival + ride.plan.lunchOffset
+        return ride.lunchPendingDuringWalk ? max(proposed,belgianMinute(ride.now)) : proposed
+    }
+    @ViewBuilder private func warnings(_ schedule:RideSchedule) -> some View {
+        let park = Track.loop.stops[12]
+        if ride.plan.lunch > 0, !schedule.passed(park), lunchTime(schedule.eta(park)) >= 830,
+           !schedule.live || ride.progress <= park.meters+45 {
             warning(t("Planning a late lunch? Check the kitchen hours at De Bosserie.","Плануєте пізній обід? Перевірте графік роботи кухні De Bosserie."))
         }
-        if finish+10 > ride.plan.returnBy {
+        if schedule.finish+10 > ride.plan.returnBy {
             warning(t("You may miss your bike return target. Adjust breaks or the return time.","Можете запізнитися з поверненням велосипедів. Змініть тривалість зупинок."))
         }
-        if finish > 1020 { warning(t("Check when the park closes. Hours vary by season.","Перевірте час закриття парку. Він залежить від сезону.")) }
+        if schedule.finish > 1020 { warning(t("Check when the park closes. Hours vary by season.","Перевірте час закриття парку. Він залежить від сезону.")) }
     }
     func warning(_ body:String)->some View {
         Label(body,systemImage:"exclamationmark.triangle.fill").font(.footnote.weight(.medium))
@@ -75,21 +88,21 @@ struct Timeline: View {
             row(time,nil,symbol:symbol,name:name,sub:sub)
         }.buttonStyle(.plain)
     }
-    func stopRow(_ s: Checkpoint)->some View {
+    private func stopRow(_ s: Checkpoint,_ schedule:RideSchedule)->some View {
         let stay = ride.plan.stop(s.id)
         let info = km(s.meters) + (stay == 0 ? "" : "  ·  " + duration(stay))
         return Button { ride.panel = .checkpoint(s.id) } label: {
-            row(clock(ride.plan.planned(s)),s,symbol:"",name:s.title,sub:info)
+            row(schedule.time(s),s,symbol:"",name:s.title,sub:info,status:schedule.live ? schedule.status(s) : nil)
         }.buttonStyle(.plain).accessibilityIdentifier("stop\(s.id)")
     }
-    func row(_ time:String,_ s:Checkpoint?,symbol:String,name:String,sub:String)->some View {
+    func row(_ time:String,_ s:Checkpoint?,symbol:String,name:String,sub:String,status:String? = nil)->some View {
         HStack(spacing:12) {
             VStack(alignment:.trailing,spacing:4) {
                 Text(time).font(.system(.subheadline,design:.rounded).bold()).monospacedDigit()
-                if live, let s, ride.workout.arrived[s.id] != nil || ride.progress <= s.meters+35 {
-                    Text(clock(ride.eta(s))).font(.caption.bold()).foregroundStyle(Color.accent)
+                if let status {
+                    Text(status).font(.caption2.bold()).foregroundStyle(Color.accent)
                 }
-            }.frame(width:49)
+            }.lineLimit(1).minimumScaleFactor(0.7).frame(width:58,alignment:.trailing)
             ZStack {
                 Rectangle().fill(Color.accent.opacity(0.17)).frame(width:2)
                 if let s { NumberBadge(number:s.number,size:32,filled:s.highlight || s.id == 0 || s.id == 14) }
@@ -116,13 +129,19 @@ struct ScheduleEditor:View {
     @Environment(Ride.self) var ride
     var body: some View {
         @Bindable var ride = ride
+        let schedule = ride.schedule
         Form {
             Section {
-                Stepper(t("Start","Старт")+"  "+clock(ride.plan.departure),value:$ride.plan.departure,in:360...870,step:5)
+                if schedule.live {
+                    LabeledContent(t("Started","Виїзд"),value:clock(schedule.departure))
+                    Label(schedule.paceLabel,systemImage:"speedometer")
+                } else {
+                    Stepper(t("Preview start","Старт для розрахунку")+"  "+clock(ride.plan.departure),value:$ride.plan.departure,in:360...870,step:5)
+                    Stepper(t("Pace","Темп")+"  \(ride.plan.pace) "+t("km/h","км/год"),value:$ride.plan.pace,in:8...24)
+                }
                 Stepper(t("Return by","Повернути до")+"  "+clock(ride.plan.returnBy),value:$ride.plan.returnBy,in:480...1380,step:5)
-                Stepper(t("Pace","Темп")+"  \(ride.plan.pace) "+t("km/h","км/год"),value:$ride.plan.pace,in:8...24)
             }
-            Section("Het Leen · \(clock(ride.plan.planned(Track.loop.stops[12])))") {
+            Section("Het Leen · \(schedule.time(Track.loop.stops[12]))") {
                 Picker(t("Order","Порядок"),selection:Binding(get:{ride.plan.lunchFirst != false},set:{ride.plan.lunchFirst = $0})) {
                     Text(t("Walk first","Спочатку пішки")).tag(false)
                     Text(t("Lunch first","Спочатку обід")).tag(true)
@@ -137,8 +156,8 @@ struct ScheduleEditor:View {
                 if ride.plan.skipWalk != true {
                 Stepper(t("Walk","Прогулянка")+"  "+duration(ride.plan.walk),value:$ride.plan.walk,in:0...120,step:5)
                 }
-                LabeledContent(t("Back at 98","Повернення до 98"),value:clock(ride.plan.finish))
-                if ride.plan.finish+10 > ride.plan.returnBy {
+                LabeledContent(t("Back at 98","Повернення до 98"),value:clock(schedule.finish))
+                if schedule.finish+10 > ride.plan.returnBy {
                     Text(t("Later than your return target.","Пізніше запланованого часу.")).foregroundStyle(Color.mango)
                 }
             }
@@ -147,7 +166,7 @@ struct ScheduleEditor:View {
                     Stepper(value:Binding(get:{ride.plan.breaks[i, default:0]},set:{ride.plan.breaks[i] = $0}),in:0...45,step:5) {
                         VStack(alignment:.leading) {
                             Text(Track.loop.stops[i].title)
-                            Text(clock(ride.plan.planned(Track.loop.stops[i]))+" · "+duration(ride.plan.stop(i)))
+                            Text(schedule.time(Track.loop.stops[i])+" · "+duration(ride.plan.stop(i)))
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                     }
@@ -161,6 +180,7 @@ struct ScheduleEditor:View {
 struct Highlights: View {
     @Environment(Ride.self) var ride
     var body: some View {
+        let schedule = ride.schedule
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment:.leading,spacing:20) {
@@ -177,7 +197,8 @@ struct Highlights: View {
                                 .overlay(alignment:.bottomLeading) {
                                     VStack(alignment:.leading,spacing:5) {
                                         Text(s.title).font(.system(.title2,design:.rounded).bold())
-                                        Label(clock(ride.plan.planned(s))+"  ·  "+km(s.meters),systemImage:i == 12 ? "figure.walk" : "camera.fill")
+                                        let when = schedule.live ? schedule.status(s) + " " + schedule.time(s) : schedule.time(s)
+                                        Label(when+"  ·  "+km(s.meters),systemImage:i == 12 ? "figure.walk" : "camera.fill")
                                             .font(.subheadline.bold())
                                     }.padding(17).foregroundStyle(.white)
                                 }.clipShape(RoundedRectangle(cornerRadius:24))

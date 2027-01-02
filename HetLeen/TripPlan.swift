@@ -1,5 +1,11 @@
 import SwiftUI
 
+private extension RideSchedule {
+    func displayTime(_ point:Checkpoint, preview:Bool) -> String {
+        live || preview ? time(point) : relative(point)
+    }
+}
+
 struct TripPlanView: View {
     @Environment(Ride.self) private var ride
     @State private var editing: Trip?
@@ -7,9 +13,12 @@ struct TripPlanView: View {
     var body: some View {
         NavigationStack {
             if let trip = ride.trip {
+                let schedule = ride.schedule
+                let preview = ride.previewing || ride.previewClockID == trip.id
                 ScrollView {
                     LazyVStack(alignment:.leading, spacing:16) {
-                        summary(trip)
+                        summary(trip,schedule,preview:preview)
+                        if !ride.active { TripTimingDisplay(tripID:trip.id) }
                         MeetupButton()
                         if !ride.active {
                             Button { editing = trip } label: {
@@ -20,7 +29,8 @@ struct TripPlanView: View {
                             let stop = trip.stops[point.id]
                             Button { ride.panel = .tripStop(point.id) } label: {
                                 HStack(spacing:8) {
-                                    TripStopCell(stop:stop, time:arrival(point))
+                                    TripStopCell(stop:stop,time:schedule.displayTime(point,preview:preview),
+                                                 status:schedule.live ? schedule.status(point) : nil)
                                     Image(systemName:ride.visited.contains(point.id) ? "checkmark.circle.fill" : "chevron.right")
                                         .font(.subheadline.bold()).foregroundStyle(Color.accent)
                                 }.contentShape(Rectangle())
@@ -37,19 +47,13 @@ struct TripPlanView: View {
         }.sheet(item:$editing) { trip in TripEditor(trip:trip) }
     }
 
-    private func arrival(_ stop: Checkpoint) -> String {
-        if ride.active && !ride.previewing && ride.workout.arrived[stop.id] == nil && ride.progress > stop.meters + 45 {
-            return "—"
-        }
-        return clock(ride.eta(stop))
-    }
-
-    @ViewBuilder private func summary(_ trip: Trip) -> some View {
-        let finish = trip.track.stops.last.map { ride.eta($0) + trip.stops[$0.id].minutes } ?? trip.endOfDay
+    @ViewBuilder private func summary(_ trip: Trip, _ schedule: RideSchedule, preview: Bool) -> some View {
+        let span = schedule.live || preview ? clock(schedule.departure)+" – "+clock(schedule.finish) : duration(trip.endOfDay-trip.departure)
         let onFoot = trip.stops.compactMap { $0.walk?.length }.reduce(0, +)
         let freeWalks = trip.stops.filter { $0.isWalk && $0.walk == nil }
         VStack(alignment:.leading,spacing:12) {
-            Text(ride.active && !ride.previewing ? t("LIVE TIMES","ПОТОЧНИЙ ЧАС ПРИБУТТЯ") : t("DAY TRIP","ПОДОРОЖ"))
+            Text(schedule.live ? t("LIVE ARRIVALS","ЧАС ПРИБУТТЯ") :
+                 preview ? t("CLOCK PREVIEW","ПОПЕРЕДНІЙ РОЗКЛАД") : t("START ANYTIME","СТАРТУЙТЕ БУДЬ-КОЛИ"))
                 .font(.caption.weight(.heavy)).tracking(1)
             Text(trip.title).font(.system(.title, design:.rounded).bold())
             HStack {
@@ -61,13 +65,36 @@ struct TripPlanView: View {
                 Label(t("Free walk","Вільна прогулянка") + (time > 0 ? " · " + duration(time) : ""),systemImage:"figure.walk")
                     .font(.subheadline.weight(.medium))
             }
-            HStack {
-                Label(clock(trip.departure)+" – "+clock(finish),systemImage:"clock")
-                Spacer()
-                Text("\(trip.pace) "+t("km/h","км/год"))
+            ViewThatFits(in:.horizontal) {
+                HStack {
+                    Label(span,systemImage:"clock").fixedSize()
+                    Spacer(minLength:8)
+                    Text(schedule.paceLabel).fixedSize()
+                }
+                VStack(alignment:.leading,spacing:6) {
+                    Label(span,systemImage:"clock")
+                    Text(schedule.paceLabel)
+                }
             }.font(.subheadline.bold()).monospacedDigit()
+            if schedule.live {
+                if let next = ride.nextArrival {
+                    Divider().overlay(.white.opacity(0.3))
+                    Button { ride.panel = .tripStop(next.id) } label: {
+                        HStack {
+                            Text(t("Next · ","Далі · ") + next.title).lineLimit(2)
+                            Spacer()
+                            Text(schedule.time(next)).monospacedDigit()
+                            Image(systemName:"chevron.right").font(.caption.bold())
+                        }.font(.headline)
+                    }.buttonStyle(.plain).accessibilityIdentifier("tripNextStop")
+                }
+            } else {
+                Text(t("Arrival times adjust when you start and as you ride.",
+                       "Час прибуття оновиться на старті й під час поїздки."))
+                    .font(.subheadline).foregroundStyle(.white.opacity(0.9))
+            }
         }.padding(20).foregroundStyle(.white).background(Color.pine.gradient,in:RoundedRectangle(cornerRadius:24))
-        if finish > trip.returnBy {
+        if !schedule.live && preview && trip.previewEndsLate {
             Label(t("You may finish after ", "Можете завершити поїздку після ")+clock(trip.returnBy),systemImage:"clock.badge.exclamationmark")
                 .font(.subheadline.bold()).padding(12)
                 .frame(maxWidth:.infinity,alignment:.leading).background(Color.mango.opacity(0.13),in:RoundedRectangle(cornerRadius:14))
@@ -83,6 +110,10 @@ struct TripStopView: View {
         if let trip = ride.trip, trip.stops.indices.contains(index) {
             let stop = trip.stops[index]
             let point = trip.track.stops[index]
+            let schedule = ride.schedule
+            let preview = ride.previewing || ride.previewClockID == trip.id
+            let time = schedule.displayTime(point,preview:preview)
+            let status = schedule.live ? schedule.status(point) : preview ? t("Preview","Попередньо") : t("From start","Від старту")
             ScrollView {
                 VStack(alignment:.leading,spacing:18) {
                     if let photo = stop.photo, let image = UIImage(data:photo) {
@@ -92,12 +123,16 @@ struct TripStopView: View {
                     }
                     Text(stop.title).font(.system(.title,design:.rounded).bold())
                     HStack {
-                        metric(t("Planned","План"),clock(trip.planned(point)))
-                        if ride.active && !ride.previewing {
-                            metric(timeLabel, timeValue(point))
+                        metric(status,time)
+                        if schedule.live && index != 0 {
+                            metric(t("Initial ETA","На старті"),clock(schedule.baseline(point)))
                         }
-                        metric(t("From start","Від старту"),distanceText(stop.meters))
+                        metric(t("Distance","Відстань"),distanceText(stop.meters))
                         metric(t("Left","Залишок"),distanceText(trip.track.length - stop.meters))
+                    }
+                    if schedule.live && !schedule.passed(point) && ride.workout.arrived[index] == nil && index > 0 {
+                        Label(schedule.paceLabel,systemImage:"speedometer")
+                            .font(.subheadline.weight(.medium)).foregroundStyle(Color.accent)
                     }
                     if stop.minutes > 0 {
                         Label(duration(stop.minutes),systemImage:"clock").font(.headline)
@@ -118,7 +153,7 @@ struct TripStopView: View {
                         Label(t("Show on map","На карті"),systemImage:"map.fill")
                     }.buttonStyle(Primary(secondary:true)).accessibilityIdentifier("tripStopMap")
                     NearbyPlaces(point:point.point)
-                    actions(stop, point)
+                    actions(stop, point, timing:status+" "+time)
                 }.padding(.horizontal,20).padding(.bottom,32)
             }
             .navigationTitle(t("Stop","Зупинка")+" \(index+1)")
@@ -133,19 +168,7 @@ struct TripStopView: View {
         return t("Preview free walk","Оглянути місце прогулянки")
     }
 
-    private var timeLabel: String {
-        if !ride.active || ride.previewing { return t("Planned","План") }
-        return ride.workout.arrived[index] == nil ? t("ETA","Очікуємо") : t("Arrived","Прибуття")
-    }
-
-    private func timeValue(_ point: Checkpoint) -> String {
-        if ride.active && !ride.previewing && ride.workout.arrived[index] == nil && ride.progress > point.meters + 45 {
-            return "—"
-        }
-        return clock(ride.eta(point))
-    }
-
-    @ViewBuilder private func actions(_ stop: TripStop, _ point: Checkpoint) -> some View {
+    @ViewBuilder private func actions(_ stop: TripStop, _ point: Checkpoint, timing: String) -> some View {
         let visited = ride.visited.contains(index)
         Button {
             if visited { ride.visited.remove(index) } else { ride.visited.insert(index) }
@@ -154,7 +177,7 @@ struct TripStopView: View {
                   systemImage:visited ? "checkmark.circle.fill" : "circle")
         }.accessibilityIdentifier("tripStopVisit")
         let pin = "https://maps.apple.com/?ll=\(point.point.lat),\(point.point.lon)&q=\(point.point.lat),\(point.point.lon)"
-        let message = stop.title + " · " + timeLabel + " " + timeValue(point) + "\n" + pin
+        let message = stop.title + " · " + timing + "\n" + pin
         ShareLink(item:message) {
             Label(t("Share pin and time","Поділитися місцем і часом"),systemImage:"square.and.arrow.up")
         }.accessibilityIdentifier("tripStopShare")
@@ -193,6 +216,8 @@ struct CustomHighlights: View {
     @State private var editing: Trip?
 
     var body: some View {
+        let schedule = ride.schedule
+        let preview = ride.previewing || ride.previewClockID == trip.id
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment:.leading,spacing:20) {
@@ -210,17 +235,19 @@ struct CustomHighlights: View {
                     }
                     if !walks.isEmpty {
                         Text(t("On foot","Пішки")).font(.title2.bold())
-                        ForEach(walks,id:\.self) { i in card(i) }
+                        ForEach(walks,id:\.self) { i in card(i,schedule,preview:preview) }
                     }
                     if !photos.isEmpty {
                         Text(t("Photo stops","Фотозупинки")).font(.title2.bold())
-                        ForEach(photos,id:\.self) { i in card(i) }
+                        ForEach(photos,id:\.self) { i in card(i,schedule,preview:preview) }
                     }
                     if !notes.isEmpty {
                         Text(t("Along the way","Дорогою")).font(.title2.bold())
                         ForEach(notes,id:\.self) { i in
+                            let point = trip.track.stops[i]
                             Button { ride.panel = .tripStop(i) } label: {
-                                TripStopCell(stop:trip.stops[i],time:clock(ride.eta(trip.track.stops[i])))
+                                TripStopCell(stop:trip.stops[i],time:schedule.displayTime(point,preview:preview),
+                                             status:schedule.live ? schedule.status(point) : nil)
                             }.buttonStyle(.plain).accessibilityIdentifier("tripHighlight-\(i)")
                         }
                     }
@@ -241,9 +268,10 @@ struct CustomHighlights: View {
         }.sheet(item:$editing) { draft in TripEditor(trip:draft) }
     }
 
-    private func card(_ index:Int) -> some View {
+    private func card(_ index:Int, _ schedule: RideSchedule, preview: Bool) -> some View {
         let stop = trip.stops[index]
-        let timing = clock(ride.eta(trip.track.stops[index]))
+        let point = trip.track.stops[index]
+        let timing = (schedule.live ? schedule.status(point)+" " : "") + schedule.displayTime(point,preview:preview)
         let free = t("Free walk","Вільна прогулянка") + (stop.minutes > 0 ? " · " + duration(stop.minutes) : "")
         let detail = stop.walk.map { km($0.length) } ?? (stop.isWalk ? free : km(stop.meters))
         return Button { ride.panel = .tripStop(index) } label: {

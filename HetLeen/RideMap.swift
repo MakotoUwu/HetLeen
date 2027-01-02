@@ -2,18 +2,12 @@ import SwiftUI
 
 struct RideMap: View {
     let topInset: Double
+    var layers = MapLayerSettings()
     @Environment(Ride.self) var ride
     @AppStorage("pitch") private var pitch = 53.0
     @AppStorage("autoZoom") private var autoZoom = true
-    @AppStorage("theme") var theme = MapTheme.explore
     @AppStorage("camera") var viewMode = ViewMode.perspective
-    @AppStorage("highways") var highways = true
-    @AppStorage("networks") var networks = true
-    @AppStorage("surfaces") var surfaces = false
-    @AppStorage("trails") var trails = false
-    @AppStorage("amenities") var amenities = true
     @AppStorage("locked") var locked = false
-    @AppStorage("packVersion") var version = 0
     @AppStorage("suggestRide") private var suggestRide = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let segmentWidth: CGFloat = 86
@@ -28,12 +22,12 @@ struct RideMap: View {
         GeometryReader { reader in
             ZStack {
                 VectorMap(ride:ride,
-                    style:VectorStyle(theme:theme,networks:networks,surfaces:surfaces,
-                                      trails:true,amenities:amenities,version:version,highways:highways),
+                    style:layers.style,
                     mode:mode, pitch:pitch,autoZoom:autoZoom,locked:locked,zoom:zoom,reset:ride.resetMap,
-                    browsing:ride.browsing,walking:ride.walkMap,showTrails:trails || ride.walkMap,
+                    browsing:ride.browsing,walking:ride.walkMap,showTrails:layers.trails || ride.walkMap,
                     reduceMotion:reduceMotion,progress:ride.progress,position:ride.actualPosition,heading:ride.direction,
                     northUp:ride.northUp,following:ride.follow,parking:ride.bike,visited:ride.visited,
+                    arrivals:ride.active && !ride.previewing && !ride.walkMap ? ride.schedule.mapTimes : [],
                     routeRevision:ride.routeRevision,walkStopID:ride.walkStopID,destination:ride.walkMap ? ride.nearbyDestination : nil,
                     trailVersion:ride.trailVersion,saver:ride.navigator.saver,rejoinRevision:ride.navigator.rejoinRevision,
                     onPitch:{ angle in

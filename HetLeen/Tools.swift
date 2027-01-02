@@ -19,8 +19,15 @@ struct Statistics: View {
                 }
             }
             Section(t("Ahead","Попереду")) {
-                LabeledContent(ride.next.title,value:clock(ride.eta(ride.next)))
-                LabeledContent(t("Finish estimate","Прогноз фінішу"),value:clock(ride.eta(ride.track.stops.last!)))
+                let times = ride.schedule
+                if let point = ride.nextArrival {
+                    LabeledContent(point.title,value:times.time(point))
+                }
+                LabeledContent(t("Finish estimate","Прогноз фінішу"),value:clock(times.finish))
+                LabeledContent(t("Forecast pace","Швидкість для прогнозу"),value:String(format:"%.1f",times.speed)+t(" km/h"," км/год"))
+                Text(t("Starts with your planned speed, then weighs the last three minutes of cycling most. Walks and pauses don’t change your cycling pace.",
+                       "Спочатку враховуємо заплановану швидкість, потім більше зважаємо на останні три хвилини їзди. Прогулянки й паузи не змінюють темпу їзди."))
+                    .font(.footnote).foregroundStyle(.secondary)
                 Button(t("View plan","План дня")) { ride.panel = nil;ride.showTabs = true;ride.tab = 1 }
                 Button(ride.trip == nil ? t("Walk at 57","Прогулянка на 57") : t("Switch to walking","Перейти до прогулянки")) { ride.walk() }
             }
@@ -61,8 +68,8 @@ struct History: View {
                         }
                         Text(duration(Int(item.moving/60))+"  ·  "+String(format:"%.1f", item.distance*3.6/max(1,item.moving))+t(" km/h"," км/год")+"  ·  ↑ "+distanceText(item.gain))
                             .font(.subheadline)
-                        Button { memory = MemorySource(item) } label: {
-                            Label(t("Replay ride", "Відтворити поїздку"), systemImage:"play.circle.fill")
+                        Button { ride.finishedRide = item } label: {
+                            Label(t("Ride recap", "Підсумки поїздки"), systemImage:"play.circle.fill")
                         }.buttonStyle(.borderless).accessibilityIdentifier("rideMemory")
                         if !ride.active {
                             Button {

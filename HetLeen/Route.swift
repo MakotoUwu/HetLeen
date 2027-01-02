@@ -9,7 +9,10 @@ func resource(_ file: String) -> URL {
 }
 func km(_ m: Double) -> String { String(format: "%.1f", m / 1000) + t(" km", " км") }
 func distanceText(_ m: Double) -> String { m < 1000 ? "\(Int(m.rounded()))" + t(" m", " м") : km(m) }
-func clock(_ minutes: Int) -> String { String(format: "%02d:%02d", (minutes / 60) % 24, minutes % 60) }
+func clock(_ minutes: Int) -> String {
+    let dayMinute = (minutes % 1440 + 1440) % 1440
+    return String(format: "%02d:%02d", dayMinute / 60, dayMinute % 60)
+}
 func duration(_ minutes: Int) -> String {
     let hour = minutes / 60
     let remain = minutes % 60

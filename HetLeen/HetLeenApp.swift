@@ -37,7 +37,7 @@ struct Home: View {
         #if DEBUG && targetEnvironment(simulator)
         if !SimulatorReview.sections.isEmpty { return false }
         #endif
-        return phase == .active && ride.active && !ride.previewing && !ride.paused
+        return phase == .active && ride.active && !ride.previewing
     }
     private var shouldAnimate: Bool {
         phase == .active && ride.previewing && ride.playing && !ride.walkMap && ride.tab == 0 && ride.panel == nil
@@ -95,6 +95,9 @@ struct Home: View {
             }
             .presentationDragIndicator(.visible)
         }
+        .sheet(item:$ride.finishedRide) { item in
+            MemoryView(source:MemorySource(item),saved:item)
+        }
         .onChange(of:ride.mode,initial:true) { RideStatus.shared.sync(ride,force:true) }
         .alert(t("Het Leen","Het Leen"),isPresented:Binding(get:{ride.message != nil},set:{ if !$0 { ride.message = nil } })) {
             Button("OK") { ride.message = nil }
@@ -103,11 +106,13 @@ struct Home: View {
             if phase != .active { ride.persist() }
             else { ride.tick(); ride.applyPower() }
         }
-        .task(id:needsClock) {
+        .task(id:needsClock ? (ride.paused ? 2 : 1) : 0) {
             guard needsClock else { return }
             while !Task.isCancelled {
                 ride.tick()
-                try? await Task.sleep(for:.seconds(1))
+                // Keep ETAs current during a pause without a per-second redraw.
+                let delay = ride.paused ? 60 - Date().timeIntervalSince1970.truncatingRemainder(dividingBy:60) : 1
+                try? await Task.sleep(for:.seconds(delay))
             }
         }
         .task(id:shouldAnimate) {

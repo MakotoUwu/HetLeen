@@ -2,6 +2,7 @@ import SwiftUI
 
 struct BuilderView: View {
     let demo: Bool
+    var layers = MapLayerSettings()
     @Environment(Ride.self) private var ride
     @Environment(\.dismiss) private var dismiss
     @State private var region = "Eeklo"
@@ -89,7 +90,8 @@ struct BuilderView: View {
         ZStack {
             Color.page
             if let graph, let pack {
-                BuilderMap(pack:pack,graph:graph,draft:draft,result:result,recenter:recenter,isBusy:busy,
+                BuilderMap(pack:pack,style:layers.style,showTrails:layers.trails || walking,
+                           graph:graph,draft:draft,result:result,recenter:recenter,isBusy:busy,
                            place:place,select:{ selected = $0 },failure:{ issue = $0 }).id(pack.id)
             } else if issue == nil { ProgressView() }
             VStack {

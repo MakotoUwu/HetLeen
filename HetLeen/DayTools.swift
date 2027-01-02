@@ -98,7 +98,7 @@ extension Ride {
     }
     var proposal: TimeProposal {
         let live = active && !previewing
-        let returning = live ? eta(Track.loop.stops.last!) + 10 : plan.finish + 10
+        let returning = live ? schedule.finish + 10 : plan.finish + 10
         return TimeProposal(plan: plan,estimatedReturn:returning,progress:live ? progress : 0,
                             completed:live ? Set(workout.arrived.keys) : [],
                             lunchAfterWalk:live && lunchPendingDuringWalk)

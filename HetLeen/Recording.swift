@@ -20,6 +20,8 @@ struct Workout: Codable, Sendable, Equatable {
     var parking: Geo?
     var parkingAccuracy: Double?
     var walks: WalkLog?
+    var breakLog: BreakLog?
+    var canSave: Bool { distance > 1 || (walks?.total ?? 0) > 1 }
     var referenceAltitude: Double?
     var previous: Sample?
     var average: Double { moving > 0 ? distance * 3.6 / moving : 0 }
@@ -82,9 +84,11 @@ struct Workout: Codable, Sendable, Equatable {
     var gain: Double
     @Attribute(.externalStorage) var recording: Data
     @Attribute(.externalStorage) var walkGPX: Data?
+    @Attribute(.externalStorage) var journal: Data?
+    var recap: Data?
     var walkingDistance: Double?
     var title: String?
-    init(_ ride: Workout, end: Date, title: String? = nil) {
+    init(_ ride: Workout, end: Date, title: String? = nil, checkpoints: [Checkpoint] = []) {
         self.title = title
         date = ride.started
         self.end = end
@@ -92,6 +96,7 @@ struct Workout: Codable, Sendable, Equatable {
         moving = ride.moving
         gain = ride.gain
         recording = ride.gpx(title: title ?? "Het Leen")
+        recap = try? JSONEncoder().encode(RideSummary(ride,checkpoints:checkpoints))
         if let walks = ride.walks, walks.total > 0 {
             walkingDistance = walks.total
             walkGPX = Workout.gpx(walks.samples, title: (title ?? "Het Leen") + t(" · Walks"," · Прогулянки"), walking: true)
@@ -214,6 +219,7 @@ private final class DraftWriter: Sendable {
     private(set) var walkMap = false
     var tab = 0
     var panel: Panel?
+    var finishedRide: SavedRide?
     var nearbyDestination: WalkNearby.Destination?
     private enum ReversibleAction {
         case skipped(Int)
@@ -353,48 +359,60 @@ private final class DraftWriter: Sendable {
     }
     var next: Checkpoint {
         if mode != .preview && progress < 25 && workout.arrived[0] == nil { return track.stops[0] }
-        return track.next(progress)
+        return nextArrival ?? track.stops.last!
+    }
+    var nextArrival: Checkpoint? {
+        let meters = progress
+        let reached = workout.arrived
+        let simulated = previewing
+        return track.stops.dropFirst().first { $0.meters > meters && (simulated || reached[$0.id] == nil) }
     }
     var actualPosition: Geo? { previewing ? track.at(previewMeters) : position }
     var direction: Double { previewing ? track.bearing(previewMeters) : heading }
     var currentSpeed: Double { previewing ? (playing ? Double(pace) : 0) : speed }
-    var etaSpeed: Double {
-        if !previewing && workout.moving > 100 { return max(5, min(35,workout.average)) }
-        return Double(pace)
+    // Reading these inputs on every access keeps Observation subscribed even
+    // on cache hits. Reuse the forecast across the pins, plan and dashboard.
+    private struct ScheduleInputs: Equatable {
+        let route: Int
+        let plan: Plan
+        let zone: TimeZone
+        let minute: Double
+        let started: Date
+        let lastSample: Sample?
+        let progress, moving, distance: Double
+        let arrived: [Int:Date]
+        let access: Double?
+        let live, lunchPending: Bool
     }
-    private var currentStop: (id: Int, elapsed: TimeInterval)? {
+    @ObservationIgnored private var lastSchedule: (ScheduleInputs,RideSchedule)?
+    var schedule: RideSchedule {
+        let live = active && !previewing
+        let key = ScheduleInputs(route:routeRevision,plan:plan,zone:TimeZone.current,
+            minute:live ? (now.timeIntervalSince1970 / 60).rounded(.down) : 0,
+            started:workout.started,lastSample:workout.samples.last,progress:workout.progress,
+            moving:workout.moving,distance:workout.distance,arrived:workout.arrived,
+            access:accessDistance,live:live,lunchPending:lunchPendingDuringWalk)
+        if let (input,value) = lastSchedule, input == key { return value }
+        let value = RideSchedule(self)
+        lastSchedule = (key,value)
+        return value
+    }
+    var previewClockID: UUID?
+    var etaSpeed: Double {
+        active && !previewing ? workout.forecastSpeed(planned:pace) : Double(pace)
+    }
+    var currentStop: (id: Int, elapsed: TimeInterval)? {
         let arrived = workout.arrived
         guard !arrived.isEmpty else { return nil }
         let meters = progress
         let nearest = track.stops.lazy
-            .filter { abs($0.meters - meters) <= 45 && arrived[$0.id] != nil }
+            .filter { abs($0.meters - meters) <= 60 && arrived[$0.id] != nil }
             .min { abs($0.meters - meters) < abs($1.meters - meters) }
         guard let nearest, let date = arrived[nearest.id] else { return nil }
         return (nearest.id, max(0, now.timeIntervalSince(date)))
     }
     var stopTime: Double { currentStop?.elapsed ?? 0 }
-    private func minute(_ date: Date) -> Int {
-        guard trip != nil else { return belgianMinute(date) }
-        let cal = Calendar.current
-        return cal.component(.hour, from: date) * 60 + cal.component(.minute, from: date)
-    }
-    func eta(_ stop: Checkpoint) -> Int {
-        if previewing || !active { return planned(stop) }
-        let arrived = workout.arrived
-        if let date = arrived[stop.id] { return minute(date) }
-        let meters = progress, current = currentStop
-        let at = current?.id
-        let elapsedMinutes = Int((current?.elapsed ?? 0) / 60)
-        let breaks = track.stops.prefix(stop.id).reduce(0) { total, checkpoint in
-            if checkpoint.meters < meters - 45 { return total }
-            if checkpoint.id != at && arrived[checkpoint.id] != nil { return total }
-            let unspent = max(0, stopMinutes(checkpoint.id) - (checkpoint.id == at ? elapsedMinutes : 0))
-            // When walking first, a late walk hasn't spent the planned lunch.
-            if checkpoint.id == 12 && lunchPendingDuringWalk { return total + max(plan.lunch,unspent) }
-            return total + unspent
-        }
-        return minute(now) + plan.rideMinutes(stop.meters - meters, speed: etaSpeed) + breaks
-    }
+    func eta(_ stop: Checkpoint) -> Int { schedule.eta(stop) }
     var elapsed: Double { max(0,now.timeIntervalSince(workout.started)) }
     var movingTime: Double { previewing ? progress * 3.6 / Double(pace) : workout.moving }
     var ridden: Double { previewing ? progress : workout.distance }
@@ -404,6 +422,7 @@ private final class DraftWriter: Sendable {
     var insideArea: Bool { !outsideMap || previewing }
     @ObservationIgnored private let gps = CLLocationManager()
     @ObservationIgnored private var stillSince: Date?
+    @ObservationIgnored var recordingSince: Date?
     private static let backupInterval: TimeInterval = 8
     @ObservationIgnored private var lastSaved = Date.distantPast
     @ObservationIgnored private var lastWarned = Date.distantPast
@@ -459,6 +478,7 @@ private final class DraftWriter: Sendable {
             }
             workout.gap()
             workout.walks?.gap()
+            workout.breakLog?.end()
             mode = .paused
             restoring = true
         } catch {
@@ -542,7 +562,7 @@ private final class DraftWriter: Sendable {
             trip = value
             loadVisits()
         }
-        if switching { loadParking() }
+        if switching { previewClockID = nil; loadParking() }
         routeRevision += 1
         restoredWalking = false
         accessDistance = nil
@@ -641,7 +661,9 @@ private final class DraftWriter: Sendable {
     }
     func start() {
         guard mode == .idle else { return }
+        finishedRide = nil
         navigator.reset()
+        previewClockID = nil
         let pin = workout.parking
         let pinAccuracy = workout.parkingAccuracy
         workout = Workout()
@@ -747,6 +769,16 @@ private final class DraftWriter: Sendable {
         walkMap = true
         walkStopID = stopID
         if mode == .live || mode == .paused {
+            workout.breakLog?.end()
+            recordingSince = Date()
+            // The walk action is offered up to 60 m from the trailhead. A
+            // rider can park just outside the automatic arrival radius.
+            if let stopID, workout.arrived[stopID] == nil,
+               abs(track.stops[stopID].meters - progress) <= 60,
+               trip?.stops[stopID].isWalk ?? (stopID == 12) {
+                workout.arrived[stopID] = now
+                visited.insert(stopID)
+            }
             if !restoredWalking && bike == nil && canSaveBike {
                 workout.parking = position
                 workout.parkingAccuracy = accuracy
@@ -790,6 +822,8 @@ private final class DraftWriter: Sendable {
         nearbyDestination = nil
         restoredWalking = mode == .walking || restoredWalking
         mode = .paused
+        recordingSince = nil
+        workout.breakLog?.end()
         walkMap = false
         speed = 0
         workout.gap()
@@ -824,6 +858,7 @@ private final class DraftWriter: Sendable {
             if !simulated { UserDefaults.standard.removeObject(forKey: parkingKey) }
         }
         mode = .live
+        recordingSince = Date()
         walkMap = false
         walkStopID = nil
         restoring = false
@@ -843,14 +878,22 @@ private final class DraftWriter: Sendable {
     func finish(context: ModelContext, save: Bool) {
         if !previewing {
             pause()
-            if save && workout.samples.count >= 2 {
-                let record = SavedRide(workout, end: now, title: trip?.title)
+            if save {
+                guard workout.canSave else {
+                    message = t("Waiting for a connected GPS track. Resume to keep recording.",
+                                "Очікуємо на безперервний трек GPS. Відновіть запис, щоб продовжити.")
+                    return
+                }
+                let end = max(simulated ? now : Date(),workout.started,
+                              workout.samples.last?.time ?? .distantPast,workout.walks?.samples.last?.time ?? .distantPast)
+                let record = SavedRide(workout, end:end, title:trip?.title, checkpoints:track.stops)
                 context.insert(record)
                 do { try context.save() } catch {
                     context.rollback()
                     message = t("Could not save your ride. Keep it paused and try again.", "Не вдалося зберегти поїздку. Залиште її на паузі та повторіть.")
                     return
                 }
+                finishedRide = record
             }
             // pause() already flushed any outstanding periodic writes.
             try? FileManager.default.removeItem(at: draft)
@@ -939,7 +982,12 @@ private final class DraftWriter: Sendable {
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard !previewing else { return }
         let received = Date()
-        for fix in locations where (-2...20).contains(received.timeIntervalSince(fix.timestamp)) {
+        // Background delivery may coalesce a whole section into one batch.
+        // Retain the current leg only. One-shot map requests still need a fresh fix.
+        let earliest = (mode == .live || mode == .walking) ?
+            max(recordingSince ?? workout.started,workout.started) : received.addingTimeInterval(-20)
+        for fix in locations.sorted(by:{ $0.timestamp < $1.timestamp })
+            where fix.timestamp >= earliest && fix.timestamp <= received.addingTimeInterval(2) {
             receive(fix)
         }
         if mode == .idle || mode == .paused {
@@ -993,6 +1041,8 @@ private final class DraftWriter: Sendable {
             navigator.update(self)
         }
         speed = max(0,fix.speed*3.6)
+        if workout.breakLog == nil { workout.breakLog = BreakLog() }
+        workout.breakLog?.observe(point,at:date,accuracy:accuracy,speed:fix.speed)
         if fix.speed >= 0 && fix.speed < 0.7 {
             stillSince = stillSince ?? date
             if date.timeIntervalSince(stillSince!) > 8 {
@@ -1002,7 +1052,10 @@ private final class DraftWriter: Sendable {
             }
         } else { autoStopped = false; stillSince = nil }
 
-        guard !autoStopped else { return }
+        guard !autoStopped else {
+            if wasStopped != autoStopped || Date().timeIntervalSince(lastSaved) >= 30 { persistInBackground() }
+            return
+        }
         workout.record(point, at: date, accuracy: accuracy, speed: fix.speed,
                        elevation: (0...6).contains(fix.verticalAccuracy) ? fix.altitude : nil)
         let arrived = updateProgress(point, date: date)
@@ -1029,7 +1082,8 @@ private final class DraftWriter: Sendable {
             return false
         }
         deviation = match.offset
-        if offRoute {
+        if deviation > 65 {
+            guard !stale else { return false }
             offCount += 1
             if offCount >= 3 && date.timeIntervalSince(lastWarned) > 120 {
                 lastWarned = date
@@ -1052,12 +1106,12 @@ private final class DraftWriter: Sendable {
         }
         visited.insert(stop.id)
         workout.arrived[stop.id] = date
-        if !simulated { UINotificationFeedbackGenerator().notificationOccurred(.success) }
+        if !simulated && !stale { UINotificationFeedbackGenerator().notificationOccurred(.success) }
         let hasWalk = trip.map { $0.stops[stop.id].isWalk } ?? (stop.id == 12 && plan.walkMinutes > 0)
         let detail = trip.map { $0.stops[stop.id].note } ?? stop.junction
-        notify(title: stop.title, body: hasWalk
+        if !stale { notify(title: stop.title, body: hasWalk
                ? t("Park your bike and start the walk.", "Припаркуйте велосипед і почніть прогулянку.")
-               : detail)
+               : detail) }
         return true
     }
     private func notify(title: String, body: String) {

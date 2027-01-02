@@ -66,6 +66,7 @@ struct StopThumbnail: View {
 struct TripStopCell: View {
     let stop: TripStop
     let time: String
+    var status: String? = nil
     var body: some View {
         HStack(spacing:12) {
             if let photo = stop.photo {
@@ -86,8 +87,31 @@ struct TripStopCell: View {
                 }
             }
             Spacer(minLength:4)
-            Text(time).font(.subheadline.weight(.semibold)).monospacedDigit()
+            VStack(alignment:.trailing,spacing:2) {
+                Text(time).font(.subheadline.weight(.semibold)).monospacedDigit()
+                if let status { Text(status).font(.caption).foregroundStyle(.secondary) }
+            }.lineLimit(1).minimumScaleFactor(0.8)
         }.padding(.vertical,3).contentShape(Rectangle())
+    }
+}
+
+struct TripTimingDisplay: View {
+    @Environment(Ride.self) private var ride
+    let tripID: UUID
+
+    var body: some View {
+        Picker(t("Stop times","Час зупинок"),selection:Binding(
+            get:{ ride.previewClockID == tripID },
+            set:{ ride.previewClockID = $0 ? tripID : nil })) {
+            Text(t("From start","Від старту")).tag(false)
+            Text(t("Clock preview","За годинником")).tag(true)
+        }.pickerStyle(.segmented).accessibilityIdentifier("tripTimingDisplay")
+    }
+}
+
+extension Trip {
+    var previewEndsLate: Bool {
+        endOfDay > returnBy + (returnBy < departure ? 1440 : 0)
     }
 }
 
@@ -102,6 +126,7 @@ struct TripEditor: View {
     @State private var walkingFile = false
 
     var body: some View {
+        let preview = ride.previewClockID == trip.id
         NavigationStack {
             Form {
                 Section {
@@ -111,8 +136,8 @@ struct TripEditor: View {
                     HStack {
                         Label(km(trip.track.length),systemImage:"bicycle")
                         Spacer()
-                        Label(clock(trip.departure)+" – "+clock(trip.endOfDay),systemImage:"clock")
-                            .foregroundStyle(trip.endOfDay > trip.returnBy ? Color.mango : Color.secondary)
+                        Label(preview ? clock(trip.departure)+" – "+clock(trip.endOfDay) : duration(trip.endOfDay-trip.departure),systemImage:"clock")
+                            .foregroundStyle(preview && trip.previewEndsLate ? Color.mango : Color.secondary)
                     }.font(.subheadline.bold()).monospacedDigit()
                 } footer: {
                     if trip.stops.contains(where: { $0.isWalk }) {
@@ -135,15 +160,25 @@ struct TripEditor: View {
                         }.foregroundStyle(.purple).accessibilityIdentifier("tripAddWalk")
                     }.buttonStyle(.borderless).font(.headline).frame(minHeight:40)
                 }
-                Section(t("Timing","Розклад")) {
-                    Stepper(t("Start","Старт")+"  "+clock(trip.departure),value:$trip.departure,in:0...1439,step:5)
-                    Stepper(t("Pace","Темп")+"  \(trip.pace) "+t("km/h","км/год"),value:$trip.pace,in:5...50)
-                    Stepper(t("Return by","Повернутися до")+"  "+clock(trip.returnBy),value:$trip.returnBy,in:0...1439,step:5)
+                Section {
+                    TripTimingDisplay(tripID:trip.id)
+                    Stepper(t("Starting pace","Початкова швидкість")+"  \(trip.pace) "+t("km/h","км/год"),value:$trip.pace,in:5...50)
+                    if preview {
+                        Stepper(t("Preview start","Початок для перегляду")+"  "+clock(trip.departure),value:$trip.departure,in:0...1439,step:5)
+                        Stepper(t("Return by","Повернутися до")+"  "+clock(trip.returnBy),value:$trip.returnBy,in:0...1439,step:5)
+                    }
+                } header: {
+                    Text(t("Timing","Розклад"))
+                } footer: {
+                    Text(t("Start whenever you like. Arrival times adapt to your actual start and cycling speed.",
+                           "Стартуйте, коли зручно. Час прибуття залежить від фактичного старту й швидкості їзди."))
                 }
                 Section(t("Stops and walks","Зупинки й прогулянки")) {
                     ForEach(Array(trip.stops.enumerated()),id:\.element.id) { i, stop in
+                        let time = trip.planned(trip.track.stops[i])
                         Button { editing = stop } label: {
-                            TripStopCell(stop:stop,time:clock(trip.planned(trip.track.stops[i])))
+                            TripStopCell(stop:stop,time:preview ? clock(time) :
+                                (i == 0 ? t("Start","Старт") : "+" + duration(time-trip.departure)))
                         }.accessibilityIdentifier("tripEditStop-\(i)")
                     }
                 }

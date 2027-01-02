@@ -117,6 +117,10 @@ struct StopSheet: View {
     var body: some View {
         let id = stop.id
         let visited = ride.visited.contains(id)
+        let schedule = ride.schedule
+        let time = schedule.time(stop)
+        let status = schedule.status(stop)
+        let passed = schedule.passed(stop)
         ScrollView {
             VStack(alignment:.leading,spacing:17) {
                 if stop.highlight || [4,10].contains(id) { GalleryPhoto(key:Picture.key(id)) }
@@ -127,13 +131,16 @@ struct StopSheet: View {
                     if stop.highlight { Image(systemName:"star.fill").foregroundStyle(.orange) }
                 }
                 HStack {
-                    metric(t("Planned","План"),clock(ride.plan.planned(stop)))
-                    if ride.active {
-                        metric(ride.workout.arrived[id] == nil ? t("Estimate","Прогноз") : t("Arrived","Прибуття"),
-                               ride.progress > stop.meters+45 && ride.workout.arrived[id] == nil ? "—" : clock(ride.eta(stop)))
+                    metric(status,time)
+                    if schedule.live && id != 0 {
+                        metric(t("Initial ETA","На старті"),clock(schedule.baseline(stop)))
                     }
                     metric(t("From start","Від старту"),km(stop.meters))
                     metric(t("Left","Залишок"),km(ride.track.length-stop.meters))
+                }
+                if schedule.live, id > 0, ride.workout.arrived[id] == nil, !passed {
+                    Label(schedule.paceLabel,systemImage:"speedometer")
+                        .font(.subheadline.weight(.medium)).foregroundStyle(Color.accent)
                 }
                 Text(stop.notes).lineSpacing(4)
                 NearbyPlaces(point:stop.point)
@@ -147,12 +154,18 @@ struct StopSheet: View {
                     NavigationLink { Rental() } label:{ Label(t("Bike rental","Прокат"),systemImage:"bicycle") }
                 }
                 if id < 14 {
-                    let next = ride.track.stops[id+1]
+                    let next = Track.loop.stops[id+1]
                     HStack {
                         Text(t("Next junction","Далі")).font(.headline)
                         NumberBadge(number:next.number,size:28)
                         Spacer()
-                        Text(distanceText(next.meters-stop.meters))
+                        VStack(alignment:.trailing,spacing:2) {
+                            Text(distanceText(next.meters-stop.meters))
+                            if schedule.live {
+                                Text(schedule.status(next) + " " + schedule.time(next))
+                                    .font(.caption.weight(.semibold)).monospacedDigit().foregroundStyle(Color.accent)
+                            }
+                        }
                     }.padding().background(Color.accent.opacity(0.08),in:RoundedRectangle(cornerRadius:16))
                 }
                 if stop.highlight {
@@ -161,8 +174,9 @@ struct StopSheet: View {
                     }
                 }
                 let pin = "https://maps.apple.com/?ll=\(stop.point.lat),\(stop.point.lon)&q=\(stop.point.lat),\(stop.point.lon)"
-                ShareLink(item:stop.title + " · " + clock(ride.eta(stop)) + " · " + t("Belgium time","за часом Бельгії") + "\n" + pin) {
-                    Label(t("Share pin and time","Поділитися місцем і часом"),systemImage:"square.and.arrow.up")
+                let timing = passed ? "" : " · " + status + " " + time + " · " + t("Belgium time","за часом Бельгії")
+                ShareLink(item:stop.title + timing + "\n" + pin) {
+                    Label(passed ? t("Share pin","Поділитися місцем") : t("Share pin and time","Поділитися місцем і часом"),systemImage:"square.and.arrow.up")
                 }.accessibilityIdentifier("meetup")
                 Button { ride.showOnMap(stop.point) } label:{
                     Label(t("Show on map","На карті"),systemImage:"map.fill")

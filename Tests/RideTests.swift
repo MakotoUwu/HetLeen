@@ -481,6 +481,199 @@ extension RideTests {
 }
 
 extension RideTests {
+    // A 9 km route at 15 km/h takes 12 minutes per leg, with separate
+    // allowances for the walk, café and a stop at the destination.
+    @MainActor private func timedTrip(hour:Int = 11, minute:Int = 0) throws -> (ride:Ride, file:URL) {
+        let directory = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        addTeardownBlock { try? FileManager.default.removeItem(at:directory) }
+        let file = directory.appendingPathComponent("ride.json")
+        let track = try Track(points:[Geo(0,0), Geo(9000.0/111195,0)])
+        let walk = try Track(points:[track.at(3000),Geo(3000.0/111195,0.004),track.at(3000)])
+        let stops = [
+            TripStop(title:"Forest",meters:3000,minutes:20,walk:walk),
+            TripStop(title:"Café",meters:6000,minutes:5),
+            TripStop(title:"Finish",meters:track.length,minutes:8)
+        ]
+        let trip = try Trip(title:"Saturday",track:track,stops:stops,departure:540,pace:15)
+        let ride = Ride(testFile:file)
+        ride.selectTrip(trip)
+        let calendar = Calendar(identifier:.gregorian)
+        let start = try XCTUnwrap(calendar.date(from:DateComponents(year:2026,month:2,day:3,hour:hour,minute:minute)))
+        ride.start()
+        ride.workout.started = start
+        ride.now = start
+        return (ride,file)
+    }
+
+    @MainActor private func cycle(_ ride:Ride, minutes:Int, metersPerSecond:Double) {
+        let start = ride.now, initial = ride.progress
+        let track = ride.track
+        for seconds in stride(from:0, through:minutes*60, by:10) {
+            let meters = initial + Double(seconds) * metersPerSecond
+            ride.now = start.addingTimeInterval(Double(seconds))
+            ride.workout.record(track.at(meters), at:ride.now, accuracy:3, speed:metersPerSecond, elevation:nil)
+            ride.workout.progress = meters
+        }
+    }
+
+    @MainActor func testLiveScheduleMovesEveryStopWithoutChangingSavedTrip() throws {
+        let (ride,file) = try timedTrip()
+        let stops = ride.track.stops
+        let live = ride.schedule
+        XCTAssertTrue(live.live)
+        XCTAssertEqual(live.departure,660)
+        XCTAssertEqual(ride.etaSpeed,15)
+        XCTAssertEqual(stops.map { live.baseline($0) },[660,672,704,721])
+        XCTAssertEqual(stops.map { live.eta($0) },[660,672,704,721])
+        XCTAssertEqual(live.finish,729)
+        let saved = try JSONDecoder().decode(Trip.self,from:Data(contentsOf:file.appendingPathExtension("trip")))
+        XCTAssertEqual(saved.departure,540)
+        let preview = Ride(testFile:file.appendingPathExtension("preview"))
+        preview.selectTrip(saved)
+        XCTAssertFalse(preview.schedule.live)
+        XCTAssertEqual(preview.schedule.finish,609)
+        preview.preview()
+        preview.advance(10)
+        XCTAssertFalse(preview.schedule.live)
+        XCTAssertEqual(stops.map { preview.eta($0) },[540,552,584,601])
+    }
+
+    @MainActor func testForecastLearnsCyclingPaceAndRespondsToRecentSlowdown() throws {
+        let (ride,_) = try timedTrip()
+        let stops = ride.track.stops
+        cycle(ride,minutes:3,metersPerSecond:5)
+        let fast = ride.schedule
+        XCTAssertEqual(ride.etaSpeed,18,accuracy:0.5)
+        XCTAssertEqual(fast.eta(stops[1]),670,accuracy:1)
+        XCTAssertEqual(fast.eta(stops[2]),700,accuracy:1)
+        XCTAssertEqual(fast.eta(stops[3]),715,accuracy:1)
+        cycle(ride,minutes:3,metersPerSecond:2.5)
+        XCTAssertEqual(ride.workout.average,13.5,accuracy:0.01)
+        XCTAssertLessThan(ride.etaSpeed,ride.workout.average)
+        XCTAssertGreaterThanOrEqual(ride.etaSpeed,8.9)
+        let slower = ride.schedule
+        for stop in stops.dropFirst() {
+            XCTAssertGreaterThan(slower.eta(stop),fast.eta(stop))
+            XCTAssertEqual(slower.baseline(stop),fast.baseline(stop))
+        }
+    }
+
+    @MainActor func testPauseAndRecoveryKeepRideOriginAndCyclingPace() throws {
+        let (ride,file) = try timedTrip()
+        cycle(ride,minutes:3,metersPerSecond:5)
+        let next = ride.track.stops[1]
+        let original = ride.eta(next)
+        ride.pause()
+        ride.now = ride.now.addingTimeInterval(420)
+        XCTAssertEqual(ride.eta(next),original+7)
+        let restored = Ride(testFile:file)
+        restored.now = ride.now
+        XCTAssertTrue(restored.paused)
+        XCTAssertEqual(restored.schedule.departure,660)
+        XCTAssertEqual(restored.eta(next),original+7)
+        XCTAssertEqual(restored.etaSpeed,ride.etaSpeed,accuracy:0.01)
+    }
+
+    @MainActor func testWalkUsesStopAllowanceBeforeDelayingRemainingETAs() throws {
+        let (ride,_) = try timedTrip()
+        cycle(ride,minutes:10,metersPerSecond:5)
+        let arrival = ride.now, stops = ride.track.stops
+        ride.workout.arrived[1] = arrival
+        let cafe = ride.eta(stops[2])
+        let pace = ride.etaSpeed
+        ride.walk(stopID:1)
+        let walk = try XCTUnwrap(ride.walkTrack)
+        for seconds in stride(from:0, through:600, by:10) {
+            ride.now = arrival.addingTimeInterval(Double(seconds))
+            _ = ride.workout.walks?.record(walk.at(Double(seconds)),at:ride.now,accuracy:3,speed:1)
+        }
+        XCTAssertGreaterThan(ride.workout.walks?.total ?? 0,550)
+        XCTAssertEqual(ride.etaSpeed,pace,accuracy:0.01)
+        XCTAssertEqual(ride.eta(stops[2]),cafe)
+        ride.now = arrival.addingTimeInterval(25*60)
+        XCTAssertEqual(ride.eta(stops[1]),670)
+        XCTAssertEqual(ride.eta(stops[2]),cafe+5)
+        ride.workout.progress = 6200
+        XCTAssertEqual(ride.schedule.time(stops[2]),"—")
+        XCTAssertEqual(ride.eta(stops[1]),670)
+    }
+
+    @MainActor func testSavedTripCrossesMidnight() throws {
+        let (ride,_) = try timedTrip(hour:23,minute:55)
+        let schedule = ride.schedule
+        XCTAssertEqual(schedule.departure,1435)
+        XCTAssertEqual(clock(schedule.eta(ride.track.stops[1])),"00:07")
+        XCTAssertEqual(clock(schedule.finish),"01:04")
+        XCTAssertEqual(clock(-5),"23:55")
+    }
+
+    @MainActor func testParkingJustBeforeWalkStartsItsAllowanceOnce() throws {
+        let (ride,_) = try timedTrip()
+        ride.workout.progress = 2945
+        ride.now.addTimeInterval(12*60)
+        let stops = ride.track.stops
+        let arrival = ride.now
+        ride.walk(stopID:1)
+        XCTAssertEqual(ride.workout.arrived[1],arrival)
+        XCTAssertEqual(ride.nextArrival?.id,2)
+        let cafe = ride.eta(stops[2])
+        ride.now.addTimeInterval(15*60)
+        XCTAssertEqual(ride.eta(stops[2]),cafe)
+        ride.now.addTimeInterval(8*60)
+        XCTAssertEqual(ride.eta(stops[2]),cafe+3)
+        XCTAssertEqual(ride.schedule.time(Track.loop.stops[14]),"—")
+    }
+
+    @MainActor func testConstantSpeedKeepsTheSameETAAcrossMinuteBoundaries() throws {
+        let (ride,_) = try timedTrip()
+        cycle(ride,minutes:3,metersPerSecond:5)
+        let track = ride.track
+        let expected = ride.schedule.mapTimes
+        for _ in 0..<18 {
+            ride.now.addTimeInterval(10)
+            ride.workout.progress += 50
+            ride.workout.record(track.at(ride.progress),at:ride.now,accuracy:3,speed:5,elevation:nil)
+            XCTAssertEqual(ride.schedule.mapTimes,expected)
+        }
+    }
+
+    @MainActor func testLateFixAndPauseDoNotDiluteMovingSpeed() throws {
+        let (ride,_) = try timedTrip()
+        cycle(ride,minutes:3,metersPerSecond:5)
+        let estimate = ride.schedule
+        XCTAssertEqual(estimate.mapTimes[1],estimate.eta(ride.track.stops[1]))
+        ride.now.addTimeInterval(900)
+        ride.workout.record(ride.track.at(915),at:ride.now,accuracy:4,speed:4,elevation:nil)
+        XCTAssertEqual(ride.schedule.speed,estimate.speed,accuracy:0.01)
+        XCTAssertEqual(ride.schedule.finish,estimate.finish+15)
+        ride.workout.arrived[1] = ride.now
+        ride.workout.progress = 3000
+        XCTAssertNil(ride.schedule.mapTimes[1])
+        XCTAssertEqual(ride.schedule.finish-ride.eta(ride.track.stops.last!),8)
+    }
+
+    @MainActor func testBelgianGuideApproachAndChangingBreaks() {
+        let file = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let ride = Ride(testFile:file)
+        let original = UserDefaults.standard.data(forKey:"plan")
+        defer {
+            UserDefaults.standard.set(original,forKey:"plan")
+            try? FileManager.default.removeItem(at:file)
+        }
+        ride.start()
+        ride.plan = Plan()
+        let start = ride.workout.started
+        ride.now = start
+        let initial = ride.schedule
+        XCTAssertEqual(initial.departure,belgianMinute(start))
+        ride.accessDistance = 1200
+        XCTAssertEqual(ride.schedule.finish,initial.finish+6)
+        ride.plan.breaks[7] = 15
+        XCTAssertEqual(ride.schedule.finish,initial.finish+11)
+        ride.accessDistance = nil
+        XCTAssertEqual(ride.schedule.finish,initial.finish+5)
+    }
+
     @MainActor func testUnchangedDraftDoesNotRewriteAndChangedPauseFlushes() throws {
         let file = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let files = FileManager.default

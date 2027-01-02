@@ -10,6 +10,21 @@ The app includes three Belgian regions. Open **Map & layers → Offline maps** t
 
 For another region, choose **Import from Files** or paste a direct HTTPS link to a compatible `.pmtiles` file and tap **Download map**. Each pack needs a unique filename and must fit within 150 MB. A map adds geographic context. The route and its stops belong to your trip.
 
+## Reading Atlas
+
+Atlas is the default on the main map and in the route builder. If you already chose a style, select **Map & layers → Atlas** to try it. The same menu opens the **Map key** and controls cycle highways, signed routes and surface markings separately. Surface markings start enabled in Atlas unless you previously set a preference.
+
+| Mark | Meaning |
+| --- | --- |
+| Large red dots and a numbered red badge | A signed F route, such as F1 |
+| Berry, purple and small blue dots | National or international, regional and local cycling routes respectively |
+| Solid blue line | A mapped cycleway |
+| Brown dashes | Gravel or unpaved surface |
+| Rust dashes | Cycling prohibited or dismount required |
+| Solid green or dashed purple line | Your cycling track or walking track |
+
+Signed routes can run along a shared street. A blue cycleway can also carry route dots. Zoom in to see local routes and cycleways from zoom 11, surface detail from 12 and numbered junctions from 14, where the pack contains the data.
+
 ## Source and coverage
 
 Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). These derived regional databases are available under the [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/). The checked-in packs use the [Geofabrik Belgium extract](https://download.geofabrik.de/europe/belgium.html) dated 30 December 2026, 21:21:26 UTC. The [generation script](../Tools/build-maps.py) extracts, classifies, clips and simplifies that data.

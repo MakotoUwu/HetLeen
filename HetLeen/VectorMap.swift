@@ -1,6 +1,88 @@
 import SwiftUI
 @preconcurrency import MapLibre
 
+@MainActor extension MLNStyle {
+    func setWalkingLayers(visible:Bool) {
+        for id in ["walk-net","walking_junctions-disc","walking_junctions-ref"] {
+            layer(withIdentifier:"area-0-"+id)?.isVisible = visible
+        }
+    }
+}
+
+/// One translucent centre for the entire route. Progress changes the edges
+/// only, so riding over a road never adds a second wash of colour to it.
+struct CyclingStroke {
+    enum Part { case center, edge, riddenEdge }
+    static let centerWidth = 6.6
+    let color: Int
+    let opacity: Double
+    let width: Double
+    let gap: Double
+
+    init(_ part: Part, theme: MapTheme) {
+        let dark = theme == .night, contrast = theme == .contrast
+        switch part {
+        case .center:
+            color = dark ? 0x28E9B5 : contrast ? 0x007D58 : 0x00AF83
+            opacity = contrast ? 0.67 : 0.53
+            width = Self.centerWidth
+            gap = 0
+        case .edge, .riddenEdge:
+            let done = part == .riddenEdge
+            color = done ? (dark ? 0x79928D : 0x8C9C9E) : (dark ? 0x70FFD0 : 0x00684F)
+            opacity = done || contrast ? 1 : 0.86
+            width = contrast ? 1.85 : 1.35
+            gap = Self.centerWidth
+        }
+    }
+}
+
+@MainActor extension VectorStyle {
+    func addCyclingStroke(_ part:CyclingStroke.Part, in style:MLNStyle, source:MLNShapeSource, name:String) {
+        let ink = CyclingStroke(part, theme:theme)
+        let layer = MLNLineStyleLayer(identifier:name,source:source)
+        layer.lineColor = NSExpression(forConstantValue:UIColor(Color(hex:ink.color)))
+        layer.lineOpacity = NSExpression(forConstantValue:ink.opacity)
+        layer.lineWidth = NSExpression(forConstantValue:ink.width)
+        if ink.gap > 0 { layer.lineGapWidth = NSExpression(forConstantValue:ink.gap) }
+        layer.lineJoin = NSExpression(forConstantValue:"round")
+        layer.lineCap = NSExpression(forConstantValue:"round")
+        // Put the Atlas dots themselves above both strokes. Other themes
+        // use a continuous highway line which stays underneath the tint.
+        if theme == .atlas, highways, let dots = style.layer(withIdentifier:"area-0-f-highway") {
+            style.insertLayer(layer,below:dots)
+        } else { style.addLayer(layer) }
+    }
+
+    func installSymbols(in style:MLNStyle) {
+        guard theme == .atlas, highways else { return }
+        let badge = UIGraphicsImageRenderer(size:CGSize(width:36,height:22)).image { _ in
+            let border = UIBezierPath(roundedRect:CGRect(x:0.7,y:0.7,width:34.6,height:20.6),cornerRadius:5)
+            UIColor(Color(hex:MapTheme.atlas.cycling.highway)).setFill()
+            border.fill()
+            UIColor.white.setStroke()
+            border.lineWidth = 1.4
+            border.stroke()
+        }
+        style.setImage(badge,forName:VectorStyle.badgeName)
+        let space = UIGraphicsImageRenderer(size:CGSize(width:12,height:12)).image { _ in }
+        style.setImage(space,forName:VectorStyle.guideSpace)
+    }
+
+    // Reserve clearance in MapLibre's collision pass so the GPX cannot
+    // cut a shield in half. The symbol itself is transparent.
+    func reserveTrack(in style:MLNStyle, source:MLNShapeSource, name:String) {
+        guard theme == .atlas, highways else { return }
+        let space = MLNSymbolStyleLayer(identifier:name,source:source)
+        space.iconImageName = NSExpression(forConstantValue:VectorStyle.guideSpace)
+        space.symbolPlacement = NSExpression(forConstantValue:"line")
+        space.symbolSpacing = NSExpression(forConstantValue:22)
+        space.iconAllowsOverlap = NSExpression(forConstantValue:true)
+        space.iconIgnoresPlacement = NSExpression(forConstantValue:false)
+        style.addLayer(space)
+    }
+}
+
 struct VectorMap: UIViewRepresentable {
     @Environment(\.scenePhase) private var phase
     let ride: Ride
@@ -23,6 +105,7 @@ struct VectorMap: UIViewRepresentable {
     var following: Bool
     var parking: Geo?
     var visited: Set<Int>
+    var arrivals: [Int?] = []
     var routeRevision: Int
     var walkStopID: Int?
     var destination: WalkNearby.Destination? = nil
@@ -40,7 +123,7 @@ struct VectorMap: UIViewRepresentable {
         following == other.following && position == other.position && progress == other.progress &&
         heading == other.heading && pitch == other.pitch && mode == other.mode &&
         northUp == other.northUp && locked == other.locked && autoZoom == other.autoZoom &&
-        visited == other.visited && parking == other.parking
+        visited == other.visited && parking == other.parking && arrivals == other.arrivals
     }
     func makeUIView(context:Context) -> Atlas { Atlas(self) }
     func updateUIView(_ view: Atlas, context:Context) {
@@ -71,6 +154,7 @@ struct VectorMap: UIViewRepresentable {
     private typealias Pin = (Geo,UIButton,CGPoint)
     private var buttons: [Pin] = []
     private var ridePins: [Pin] = []
+    private var arrivalLabels: [(index:Int,pin:UIButton,label:UILabel)] = []
     private let dot = UIImageView()
     private let arrows = CAShapeLayer()
     private var anchors = ArrowCache()
@@ -86,6 +170,9 @@ struct VectorMap: UIViewRepresentable {
         let url = try? state.style.write(packs:activePack.map { [$0] } ?? [])
         map = MLNMapView(frame:CGRect(x:0,y:0,width:390,height:570),styleURL:url)
         super.init(frame:.zero)
+        #if DEBUG && targetEnvironment(simulator)
+        if SimulatorReview.reviewsMap { Self.reviewMap = self }
+        #endif
         if let url { files.append(url) }
         map.delegate = self
         map.automaticallyAdjustsContentInset = false
@@ -194,17 +281,20 @@ struct VectorMap: UIViewRepresentable {
             }
         }
         if old.showTrails != next.showTrails, ready, let style = map.style {
-            updateWalkingLayers(style)
+            style.setWalkingLayers(visible:config.showTrails)
         }
         let geometry = old.browsing != next.browsing || old.walking != next.walking ||
             old.routeRevision != next.routeRevision || old.walkStopID != next.walkStopID
         let destinationChanged = old.destination != next.destination
         let changed = geometry || next.reset != old.reset || destinationChanged
         if old.routeRevision != next.routeRevision { anchors = ArrowCache() }
-        if old.routeRevision != next.routeRevision || next.visited != old.visited || next.browsing {
+        let timingChanged = old.arrivals.isEmpty != next.arrivals.isEmpty
+        if old.routeRevision != next.routeRevision || next.visited != old.visited || next.browsing || timingChanged {
             ridePins.removeAll()
         }
-        if geometry || destinationChanged || next.visited != old.visited || next.parking != old.parking { rebuildButtons() }
+        if geometry || destinationChanged || next.visited != old.visited || next.parking != old.parking || timingChanged {
+            rebuildButtons()
+        } else if old.arrivals != next.arrivals { updateArrivalLabels() }
         if destinationChanged && !geometry, ready, let style = map.style { updateDestination(style) }
         if changed {
             // Resolve the destination against the final panel height. Starting
@@ -239,14 +329,28 @@ struct VectorMap: UIViewRepresentable {
         updateProgress()
         project()
     }
-    // A walk is a layer change, not a new region. Keep vector tiles, glyphs
-    // and labels resident across both directions of the switch.
-    private func updateWalkingLayers(_ style:MLNStyle) {
-        for id in ["walk-net","walking_junctions-disc","walking_junctions-ref"] {
-            style.layer(withIdentifier:"area-0-"+id)?.isVisible = config.showTrails
-        }
-    }
     #if DEBUG && targetEnvironment(simulator)
+    // Keep the same geographic extent for visual checks across themes.
+    static weak var reviewMap: Atlas?
+    func reviewCamera(at point: Geo, zoom: Double, pitch: Double, heading: Double = 0, animated: Bool = false) {
+        guard SimulatorReview.reviewsMap else { return }
+        showArea(point)
+        framed = true
+        let altitude = MLNAltitudeForZoomLevel(zoom,pitch,point.lat,map.bounds.size)
+        let camera = MLNMapCamera(lookingAtCenter:point.cl,altitude:altitude,pitch:pitch,heading:heading)
+        let token = UUID()
+        cameraMove = token
+        map.setCamera(camera,withDuration:animated ? 1.6 : 0,
+                      animationTimingFunction:CAMediaTimingFunction(name:.easeInEaseOut),
+                      edgePadding:.zero) { [weak self] in
+            guard let self, self.cameraMove == token else { return }
+            self.cameraMove = nil
+        }
+        config.onPitch(pitch)
+    }
+    var reviewPosition: String {
+        "\(map.zoomLevel) \(map.camera.pitch) \(map.centerCoordinate.latitude) \(map.centerCoordinate.longitude)"
+    }
     func mapViewDidFinishRenderingFrame(_ mapView:MLNMapView, fullyRendered:Bool) {
         SimulatorReview.mapFrame(walking:config.walking)
     }
@@ -255,9 +359,10 @@ struct VectorMap: UIViewRepresentable {
         #if DEBUG && targetEnvironment(simulator)
         SimulatorReview.styleLoaded()
         #endif
+        config.style.installSymbols(in:style)
         ready = true
         while files.count > 1 { try? FileManager.default.removeItem(at:files.removeFirst()) }
-        updateWalkingLayers(style)
+        style.setWalkingLayers(visible:config.showTrails)
         drawTrack(style)
         updateCamera()
         project()
@@ -430,10 +535,11 @@ struct VectorMap: UIViewRepresentable {
                 layer.isVisible = visible
             }
         }
-        show(["approach","active","walk-overlay","done","rejoin"],!walking)
-        show(["rim"],!planned)
-        show(["context"],walking && !planned)
+        show(["approach","rim","active","walk-overlay","done","rejoin"],!walking)
+        show(["context-rim","context"],walking && !planned)
         show(["foot-rim","foot-active"],planned)
+        show(["guide-space"],!planned)
+        show(["foot-space"],planned)
         show(["trail","back"],walking)
         updateDestination(style)
         refreshDetours(style)
@@ -446,7 +552,7 @@ struct VectorMap: UIViewRepresentable {
     }
 
     private func drawTrack(_ style:MLNStyle) {
-        for name in ["done","active","rim","context","foot-rim","foot-active","approach","walk-overlay","trail-rim","trail","rejoin","back","nearby-rim","nearby-path"] {
+        for name in ["done","active","rim","context-rim","context","foot-rim","foot-active","approach","walk-overlay","trail-rim","trail","rejoin","back","nearby-rim","nearby-path","guide-space","foot-space"] {
             if let layer = style.layer(withIdentifier:name) { style.removeLayer(layer) }
         }
         for name in ["guide","foot-guide","progress","rental","side-tracks","breadcrumb","return","nearby"] {
@@ -470,14 +576,16 @@ struct VectorMap: UIViewRepresentable {
         let s = MLNShapeSource(identifier:"guide",shape:shape(ride.track.segments),options:nil)
         style.addSource(s)
         let night = config.style.theme == .night
-        line("rim",s,night ? .black : .white,10)
-        let cycling = night ? UIColor(Color(hex:0x26C891)) : UIColor(Color(hex:0x098663))
-        line("active",s,cycling,6.6)
+        config.style.addCyclingStroke(.edge,in:style,source:s,name:"rim")
+        config.style.addCyclingStroke(.center,in:style,source:s,name:"active")
+        line("context-rim",s,night ? .black : .white,10)
         line("context",s,UIColor(Color(hex:0x79978F)),4)
         let walking = MLNShapeSource(identifier:"foot-guide",shape:nil,options:nil)
         style.addSource(walking)
         line("foot-rim",walking,night ? .black : .white,10)
         line("foot-active",walking,UIColor(Color.violet),6.6,true)
+        config.style.reserveTrack(in:style,source:s,name:"guide-space")
+        config.style.reserveTrack(in:style,source:walking,name:"foot-space")
         if let trip = ride.trip {
             let walks = trip.stops.compactMap(\.walk).flatMap(\.segments)
             if !walks.isEmpty {
@@ -488,7 +596,7 @@ struct VectorMap: UIViewRepresentable {
         }
         let p = MLNShapeSource(identifier:"progress",shape:nil,options:nil)
         style.addSource(p); progressSource = p
-        line("done",p,UIColor(Color(hex:0x87A2A0)),6.6)
+        config.style.addCyclingStroke(.riddenEdge,in:style,source:p,name:"done")
         updateProgress()
         let crumbs = MLNShapeSource(identifier:"breadcrumb",shape:nil,options:nil)
         let back = MLNShapeSource(identifier:"return",shape:nil,options:nil)
@@ -550,8 +658,11 @@ struct VectorMap: UIViewRepresentable {
         buttons.append((point,b,offset))
     }
     private func rebuildButtons() {
+        for item in arrivalLabels { item.label.removeFromSuperview() }
+        arrivalLabels.removeAll(keepingCapacity:true)
         buttons.forEach { $0.1.removeFromSuperview() }; buttons.removeAll()
         guard !config.browsing else { return }
+        defer { if !config.arrivals.isEmpty && !config.walking { addArrivalLabels() } }
         if config.walking {
             if let place = config.destination {
                 pin(place.point,place.title,"nearbyPin",.nearby,size:40,color:.systemBlue,image:UIImage(systemName:place.icon))
@@ -568,10 +679,16 @@ struct VectorMap: UIViewRepresentable {
             for (_,button,_) in buttons { insertSubview(button,belowSubview:dot) }
         } else {
             let isBuiltIn = ride.trip == nil
-            let indices: [Int]
+            var indices: [Int]
             if let trip = ride.trip {
                 indices = trip.stops.indices.filter { trip.stops[$0].isWalk } + trip.stops.indices.filter { !trip.stops[$0].isWalk }
             } else { indices = [0,3,7,9,12,2,4,5,6,8,10,11,1,13] }
+            // A loop shares its pin. Once riding, tapping it should open the finish.
+            if !config.arrivals.isEmpty && ride.track.isLoop {
+                let end = ride.track.stops.count - 1
+                indices.removeAll { $0 == 0 || $0 == end }
+                indices.insert(end,at:0)
+            }
             for id in indices {
                 let stop = ride.track.stops[id]
                 let custom = ride.trip?.stops[id]
@@ -593,6 +710,41 @@ struct VectorMap: UIViewRepresentable {
             ridePins = buttons
         }
     }
+    private func addArrivalLabels() {
+        for (_,button,_) in buttons {
+            guard let key = button.accessibilityIdentifier, key.hasPrefix("pin"),
+                  let index = Int(key.dropFirst(3)) else { continue }
+            let label = UILabel(frame:CGRect(x:0,y:0,width:52,height:23))
+            label.font = .monospacedDigitSystemFont(ofSize:13,weight:.bold)
+            label.textColor = UIColor(Color(hex:0x075841))
+            label.backgroundColor = .white
+            label.textAlignment = .center
+            label.layer.cornerRadius = 9
+            label.layer.borderWidth = 1
+            label.layer.borderColor = label.textColor.withAlphaComponent(0.32).cgColor
+            label.clipsToBounds = true
+            label.isAccessibilityElement = false
+            label.isHidden = true
+            label.isUserInteractionEnabled = true
+            label.addGestureRecognizer(UITapGestureRecognizer(target:self,action:#selector(openArrival(_:))))
+            insertSubview(label,belowSubview:dot)
+            arrivalLabels.append((index,button,label))
+        }
+        updateArrivalLabels()
+    }
+
+    @objc private func openArrival(_ tap: UITapGestureRecognizer) {
+        arrivalLabels.first { $0.label === tap.view }?.pin.sendActions(for:.touchUpInside)
+    }
+
+    private func updateArrivalLabels() {
+        for (index,button,label) in arrivalLabels {
+            let text = config.arrivals.indices.contains(index) ? config.arrivals[index].map(clock) : nil
+            if label.text != text { label.text = text }
+            button.accessibilityValue = text.map { t("ETA ","Прогноз ") + $0 }
+        }
+    }
+
     private func project() {
         guard bounds.width>10, bounds.height>10 else { return }
         // Only the map animates. Projected pins and the rider must stay glued
@@ -618,6 +770,28 @@ struct VectorMap: UIViewRepresentable {
             dot.isHidden = false; dot.center = pos
             dot.transform = CGAffineTransform(rotationAngle:(config.heading-map.direction)*Double.pi/180)
         } else { dot.isHidden = true }
+        // Reserve every marker first. Drop the time before hiding a tappable
+        // stop or covering the rider. No text layout in the camera callbacks.
+        if !arrivalLabels.isEmpty {
+            if !dot.isHidden { used.append(dot.frame) }
+            let safe = bounds.insetBy(dx:4,dy:4)
+            for (_,button,label) in arrivalLabels {
+                var visible = false
+                if !button.isHidden && label.text != nil && (dot.isHidden || !dot.frame.intersects(button.frame)) {
+                    let frame = button.frame
+                    for x in [frame.maxX + 3,frame.minX - 3 - label.bounds.width] {
+                        let rect = CGRect(origin:CGPoint(x:x,y:frame.midY - label.bounds.midY),size:label.bounds.size)
+                        if safe.contains(rect) && !used.contains(where: { $0.intersects(rect) }) {
+                            if label.frame != rect { label.frame = rect }
+                            used.append(rect)
+                            visible = true
+                            break
+                        }
+                    }
+                }
+                if label.isHidden == visible { label.isHidden = !visible }
+            }
+        }
         let center = map.centerCoordinate
         outside.isHidden = packs.contains { $0.contains(Geo(center.latitude,center.longitude)) }
         outside.center = CGPoint(x:bounds.midX,y:bounds.minY+165)

@@ -2,6 +2,19 @@ import XCTest
 @testable import HetLeen
 
 final class MapTests: XCTestCase {
+    func testCyclingTintLeavesTheRoadVisibleAcrossThemesAndProgress() {
+        for theme in MapTheme.allCases {
+            let body = CyclingStroke(.center,theme:theme)
+            let edge = CyclingStroke(.edge,theme:theme)
+            let completed = CyclingStroke(.riddenEdge,theme:theme)
+            XCTAssertTrue((0.45...0.70).contains(body.opacity))
+            XCTAssertEqual(edge.gap,body.width)
+            XCTAssertEqual(completed.gap,body.width)
+            XCTAssertEqual(edge.width,completed.width)
+            XCTAssertNotEqual(edge.color,completed.color)
+        }
+    }
+
     func testOfflineCoverage() throws {
         let packed = MapPack.all()
         XCTAssertTrue(Set(["Eeklo","Gent","Mechelen"]).isSubset(of:Set(packed.map(\.name))))
@@ -83,6 +96,14 @@ final class MapTests: XCTestCase {
                 }
                 XCTAssertEqual(layer("bike-net") != nil, networks)
                 XCTAssertEqual(layer("junctions-ref") != nil, networks)
+                if theme == .atlas {
+                    for key in ["bike-local", "bike-national", "national-ref"] {
+                        XCTAssertEqual(layer(key) != nil, networks, key)
+                    }
+                    // Infrastructure and surface data remain useful with both overlays off.
+                    XCTAssertNotNil(layer("bike"))
+                    XCTAssertNotNil(layer("gravel"))
+                }
                 XCTAssertNotNil(layer("walk-net"))
                 XCTAssertNotNil(layer("access"))
                 for suffix in ["-rim", "", "-ref"] {
@@ -96,7 +117,14 @@ final class MapTests: XCTestCase {
                 XCTAssertEqual(layout["text-field"] as? String, "{ref}")
                 XCTAssertEqual(layout["text-font"] as? [String], ["Noto"])
                 let paint = try XCTUnwrap(line["paint"] as? JSON)
-                XCTAssertEqual(paint["line-color"] as? String, theme == .night ? "#69C7FF" : "#0874BA")
+                let expected: String = switch theme {
+                case .explore, .ride: "#0874BA"
+                case .night: "#69C7FF"
+                case .atlas: "#EE2639"
+                case .blueprint: "#1647CC"
+                case .contrast: "#FFB526"
+                }
+                XCTAssertEqual(paint["line-color"] as? String, expected)
                 let filter = try XCTUnwrap(line["filter"] as? NSArray)
                 for component in [line,rim,ref] {
                     XCTAssertEqual(component["source-layer"] as? String, "routes")
@@ -104,6 +132,132 @@ final class MapTests: XCTestCase {
                 }
             }
         }
+    }
+
+    func testCyclingStylesKeepHighwaysReadableAndAccessWarningsAboveThem() throws {
+        typealias JSON = [String:Any]
+        let pack = try XCTUnwrap(MapPack.all().first { $0.name == "Mechelen" })
+        for theme in [MapTheme.atlas,.blueprint,.contrast] {
+            let style = VectorStyle(theme:theme,networks:true,surfaces:true,trails:true,amenities:false,version:0)
+            let url = try style.write(packs:[pack])
+            defer { try? FileManager.default.removeItem(at:url) }
+            let spec = try XCTUnwrap(JSONSerialization.jsonObject(with:Data(contentsOf:url)) as? JSON)
+            let layers = try XCTUnwrap(spec["layers"] as? [JSON])
+            func index(_ key: String) throws -> Int {
+                try XCTUnwrap(layers.firstIndex { ($0["id"] as? String) == "area-0-" + key })
+            }
+            func paint(_ key: String) throws -> JSON {
+                let layer = layers[try index(key)]
+                return try XCTUnwrap(layer["paint"] as? JSON)
+            }
+            func widths(_ key: String) throws -> [Double] {
+                let values = try XCTUnwrap(paint(key)["line-width"] as? JSON)
+                let stops = try XCTUnwrap(values["stops"] as? [[Double]])
+                XCTAssertEqual(stops.map { $0[0] }, [9,12,15,18])
+                return stops.map { $0[1] }
+            }
+            let routes = theme == .atlas ? ["bike-local","bike-net","bike-national"] : ["bike-net"]
+            let order = try (["bike"] + routes + ["f-highway-rim","f-highway","gravel","access"]).map(index)
+            XCTAssertEqual(order,order.sorted())
+            let cycleway = try widths("bike")
+            let highway = try widths("f-highway")
+            let rim = try widths("f-highway-rim")
+            if theme == .atlas {
+                let lines = try (routes + ["f-highway"]).map(widths)
+                for (smaller, larger) in zip(lines, lines.dropFirst()) {
+                    for (a, b) in zip(smaller, larger) { XCTAssertLessThan(a,b) }
+                }
+            }
+            for i in highway.indices {
+                XCTAssertLessThan(cycleway[i],highway[i])
+                if theme == .atlas {
+                    // The dots sit on a fine continuous line in Atlas.
+                    XCTAssertLessThan(rim[i],highway[i])
+                } else {
+                    XCTAssertLessThan(highway[i],rim[i])
+                }
+                XCTAssertLessThan(highway[i],CyclingStroke.centerWidth)
+            }
+            let inks = theme.cycling
+            let casing = theme == .atlas ? 0xFF9389 : inks.rim
+            for (layer,color) in [("bike",inks.cycleway),("bike-net",inks.network),("walk-net",inks.walking),
+                                  ("f-highway",inks.highway),("f-highway-rim",casing)] {
+                XCTAssertEqual(try paint(layer)["line-color"] as? String,String(format:"#%06X",color))
+            }
+            XCTAssertEqual(try paint("bike-net")["line-dasharray"] as? [Double],inks.networkDash)
+            let ref = try XCTUnwrap(layers[index("f-highway-ref")]["layout"] as? JSON)
+            XCTAssertEqual(ref["text-pitch-alignment"] as? String,"viewport")
+            XCTAssertEqual(ref["text-rotation-alignment"] as? String,"viewport")
+        }
+    }
+
+    func testAtlasDistinguishesRoutesFromInfrastructureAtEveryScale() throws {
+        typealias JSON = [String:Any]
+        let pack = try XCTUnwrap(MapPack.all().first { $0.name == "Mechelen" })
+        let style = VectorStyle(theme:.atlas,networks:true,surfaces:true,trails:true,amenities:false,version:0)
+        let url = try style.write(packs:[pack])
+        defer { try? FileManager.default.removeItem(at:url) }
+        let spec = try XCTUnwrap(JSONSerialization.jsonObject(with:Data(contentsOf:url)) as? JSON)
+        let layers = try XCTUnwrap(spec["layers"] as? [JSON])
+        func layer(_ key:String) throws -> JSON {
+            try XCTUnwrap(layers.first { $0["id"] as? String == "area-0-" + key },key)
+        }
+        func paint(_ key:String) throws -> JSON {
+            try XCTUnwrap(layer(key)["paint"] as? JSON,key)
+        }
+        let signs = [
+            ("bike-local","#367CCD",CyclingInk.localDots), ("bike-net","#7746B6",MapTheme.atlas.cycling.networkDash),
+            ("bike-national","#B13D76",CyclingInk.nationalDots), ("f-highway","#EE2639",CyclingInk.highwayDots)
+        ]
+        for (key, color, dots) in signs {
+            let path = try layer(key)
+            XCTAssertEqual(path["source-layer"] as? String,"routes",key)
+            let layout = try XCTUnwrap(path["layout"] as? JSON)
+            XCTAssertEqual(layout["line-cap"] as? String,"round",key)
+            let stroke = try paint(key)
+            XCTAssertEqual(stroke["line-color"] as? String,color,key)
+            XCTAssertEqual(stroke["line-dasharray"] as? [Double],dots,key)
+        }
+        XCTAssertEqual(try layer("bike-local")["filter"] as? [String],["==","network","lcn"])
+        XCTAssertEqual(try layer("bike-net")["filter"] as? [String],["==","network","rcn"])
+        // The national overlay must exclude the same numbered relations as the F layer includes.
+        let highway = try XCTUnwrap(layer("f-highway")["filter"] as? NSArray)
+        let ncn: NSArray = ["==",["get","network"],"ncn"]
+        let icn: NSArray = ["==",["get","network"],"icn"]
+        let numbered = try XCTUnwrap(highway.compactMap { $0 as? NSArray }.first { $0.contains(ncn) })
+        XCTAssertTrue(numbered.contains(["==",["slice",["to-string",["get","ref"]],0,1],"F"] as NSArray))
+        let national = try XCTUnwrap(layer("bike-national")["filter"] as? NSArray)
+        XCTAssertTrue(national.contains(["!",numbered] as NSArray))
+        XCTAssertTrue(national.contains(["any",ncn,icn] as NSArray))
+        XCTAssertEqual(try layer("f-highway")["minzoom"] as? Int,9)
+        XCTAssertNil(try paint("f-highway-rim")["line-dasharray"])
+        let badge = try XCTUnwrap(layer("f-highway-ref")["layout"] as? JSON)
+        XCTAssertEqual(badge["icon-image"] as? String,VectorStyle.badgeName)
+        XCTAssertEqual(badge["icon-rotation-alignment"] as? String,"viewport")
+        XCTAssertEqual(badge["icon-pitch-alignment"] as? String,"viewport")
+        for road in ["service","minor","major"] {
+            XCTAssertEqual(try paint(road)["line-color"] as? String,"#FFFFFF")
+            XCTAssertEqual(try paint(road+"-rim")["line-color"] as? String,"#A8ABB0")
+        }
+        XCTAssertEqual(try layer("bike")["minzoom"] as? Int,11)
+        XCTAssertEqual(try layer("bike")["source-layer"] as? String,"roads")
+        XCTAssertEqual(try paint("bike")["line-color"] as? String,"#155E9B")
+        XCTAssertNil(try paint("bike")["line-dasharray"])
+        let bike = try XCTUnwrap(layer("bike")["filter"] as? NSArray)
+        XCTAssertTrue(bike.contains(["==","class","cycleway"] as NSArray))
+        XCTAssertTrue(bike.contains(["!in","bicycle","no","dismount"] as NSArray))
+        XCTAssertEqual(try layer("access")["filter"] as? [String],["in","bicycle","no","dismount"])
+        XCTAssertEqual(try layer("access")["minzoom"] as? Int,14)
+        XCTAssertEqual(try paint("access")["line-color"] as? String,"#A44C32")
+        XCTAssertEqual(try layer("bike-local")["minzoom"] as? Int,11)
+        XCTAssertEqual(try layer("bike-net")["minzoom"] as? Int,9)
+        XCTAssertEqual(try layer("gravel")["minzoom"] as? Int,12)
+        XCTAssertTrue(MapTheme.atlas.defaultSurfaces)
+        XCTAssertFalse(MapTheme.explore.defaultSurfaces)
+        XCTAssertEqual(try layer("gravel")["source-layer"] as? String,"roads")
+        XCTAssertEqual(try paint("gravel")["line-color"] as? String,"#98602D")
+        XCTAssertEqual(try paint("gravel")["line-dasharray"] as? [Double],CyclingInk.gravelDashes)
+        XCTAssertEqual(try layer("gravel")["filter"] as? [String],["in","surface","gravel","unpaved"])
     }
 
     @MainActor func testActivityKeepsParkingAndCyclingSeparate() {
