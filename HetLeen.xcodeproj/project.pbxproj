@@ -38,6 +38,7 @@
 		73D7299849DE2D4B0E88778D /* MilestoneUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8AF64AA2D33ADE9AD6682375 /* MilestoneUITests.swift */; };
 		74013E2BFE970F348FBBC0EA /* RideSchedule.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8DE7F13C73306F530506BF8 /* RideSchedule.swift */; };
 		7912030648A2E314F19E7756 /* GuidanceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72AFCCB17DA3E4E4555CE53F /* GuidanceTests.swift */; };
+		79B0C5A45FD3750CEDB657F5 /* RideScreenTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D00F44729DFE2DEC6F12666E /* RideScreenTests.swift */; };
 		7DDE986361DE5478A28CA82A /* TripEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 316EA9C5E117CA508B921EA7 /* TripEditor.swift */; };
 		7FDB7D991A57A01F54371703 /* MilestoneTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9EF80BA7FF1F69DAF8624577 /* MilestoneTests.swift */; };
 		80C47B2DCE53AF8BF63516D1 /* MemoryReplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BAD20DC7F77F8577A979CE6 /* MemoryReplay.swift */; };
@@ -182,6 +183,7 @@
 		C92421CB104823319E60D6A5 /* MemoryReplayTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoryReplayTests.swift; sourceTree = "<group>"; };
 		CD4DB778A77A3DF8F9FD88E9 /* BuilderDraft.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BuilderDraft.swift; sourceTree = "<group>"; };
 		CFFB5DECD85138D1A4CF380E /* BuilderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BuilderView.swift; sourceTree = "<group>"; };
+		D00F44729DFE2DEC6F12666E /* RideScreenTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RideScreenTests.swift; sourceTree = "<group>"; };
 		D41E68829D8CD7F910045F8F /* MyRoutes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MyRoutes.swift; sourceTree = "<group>"; };
 		D4271CBC702C18BBACC0D515 /* HetLeenApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HetLeenApp.swift; sourceTree = "<group>"; };
 		DA13E84AD52E20D38BA95471 /* VectorStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VectorStyle.swift; sourceTree = "<group>"; };
@@ -290,6 +292,7 @@
 				A31BB59AC1CC8814039D41F9 /* RecapMigrationTests.swift */,
 				65BFB4190800AE26188EE620 /* RideBreakTests.swift */,
 				60ACA18771A6C23916FEB662 /* RideFieldTests.swift */,
+				D00F44729DFE2DEC6F12666E /* RideScreenTests.swift */,
 				8CFAF600782DA4ECD072E2B1 /* RideTests.swift */,
 				E79709A97F16245E01EB2A3D /* RouteLibraryTests.swift */,
 				E693B0ACF879B762EE0C197E /* TripTests.swift */,
@@ -552,6 +555,7 @@
 				8A401797C61DC054EFF08F73 /* RecapMigrationTests.swift in Sources */,
 				9BC53853EB6716DE82A07C2A /* RideBreakTests.swift in Sources */,
 				F0DDAEC9FBF51FE1FBB5D214 /* RideFieldTests.swift in Sources */,
+				79B0C5A45FD3750CEDB657F5 /* RideScreenTests.swift in Sources */,
 				0B8BA18CC065BA3DA6CC63B6 /* RideTests.swift in Sources */,
 				037C546EBCB2E2A6764DBE65 /* RouteLibraryTests.swift in Sources */,
 				8E47B7A336665B3086FDE843 /* TripTests.swift in Sources */,
@@ -762,7 +766,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 12;
+				CURRENT_PROJECT_VERSION = 13;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
@@ -783,7 +787,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LEEN_BUNDLE_ID = com.example.HetLeen;
-				MARKETING_VERSION = 1.6.3;
+				MARKETING_VERSION = 1.6.4;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -832,7 +836,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 12;
+				CURRENT_PROJECT_VERSION = 13;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -847,7 +851,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LEEN_BUNDLE_ID = com.example.HetLeen;
-				MARKETING_VERSION = 1.6.3;
+				MARKETING_VERSION = 1.6.4;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";

@@ -945,7 +945,6 @@ private final class DraftWriter: Sendable {
     }
     func applyPower() {
         navigator.applyPower(gps, self)
-        UIApplication.shared.isIdleTimerDisabled = mode == .live && UserDefaults.standard.bool(forKey: "awake")
     }
     private var snapshot: RideDraft {
         RideDraft(workout: workout, tripID: trip?.id, walking: mode == .walking || restoredWalking,

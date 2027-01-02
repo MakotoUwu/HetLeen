@@ -33,6 +33,7 @@ struct Home: View {
     @Environment(\.modelContext) private var context
     @Environment(Ride.self) var ride
     @Environment(\.scenePhase) var phase
+    @AppStorage("awake") private var keepScreenAwake = true
     private var needsClock: Bool {
         #if DEBUG && targetEnvironment(simulator)
         if !SimulatorReview.sections.isEmpty { return false }
@@ -79,7 +80,7 @@ struct Home: View {
                         else if Track.loop.stops.indices.contains(i) { StopSheet(stop:Track.loop.stops[i]) }
                     case .park: ParkGuide()
                     case .landmark(let landmark): ParkGuide(landmark:landmark)
-                    case .settings: Settings()
+                    case .settings: Settings(awake:$keepScreenAwake)
                     case .plan: ScheduleEditor()
                     case .lunch: Lunch()
                     case .rental: Rental()
@@ -102,6 +103,11 @@ struct Home: View {
             MemoryView(source:MemorySource(item),saved:item)
         }
         .onChange(of:ride.mode,initial:true) { RideStatus.shared.sync(ride,force:true) }
+        // A traffic stop is still a live ride. Leave the system idle timer
+        // alone when paused, on foot, previewing or away from the app.
+        .onChange(of:phase == .active && ride.mode == .live && keepScreenAwake,initial:true) { _,awake in
+            UIApplication.shared.isIdleTimerDisabled = awake
+        }
         .alert(t("Het Leen","Het Leen"),isPresented:Binding(get:{ride.message != nil},set:{ if !$0 { ride.message = nil } })) {
             Button("OK") { ride.message = nil }
         } message: { Text(ride.message ?? "") }

@@ -234,7 +234,7 @@ struct GPXActions:View {
 struct Settings: View {
     @Environment(Ride.self) var ride
     @AppStorage("pitch") private var pitch = 53.0
-    @AppStorage("awake") private var awake = false
+    @Binding var awake: Bool
     @AppStorage("alerts") private var alerts = false
     @AppStorage("autoZoom") private var autoZoom = true
     @AppStorage("suggestRide") private var suggestRide = true
@@ -259,7 +259,11 @@ struct Settings: View {
             }
             LiveSettings()
             Section(t("Recording","Запис")) {
-                Toggle(t("Keep screen awake","Не гасити екран"),isOn:$awake).onChange(of:awake) { ride.applyPower() }
+                Toggle(isOn:$awake) {
+                    Text(t("Keep screen awake","Не гасити екран"))
+                    Text(t("While riding, even at stops. Pause to allow Auto-Lock.",
+                           "Під час їзди й на зупинках. На паузі автоблокування знову працює."))
+                }.accessibilityIdentifier("keepScreenAwake")
                 Toggle(t("Junction & off-route alerts","Сповіщення про вузли та відхилення"),isOn:$alerts)
                     .onChange(of:alerts) {
                         if alerts {

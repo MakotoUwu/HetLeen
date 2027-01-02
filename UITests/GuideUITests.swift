@@ -114,6 +114,39 @@ import XCTest
         capture("Back to explore")
     }
 
+    func testKeepAwakeSettingDuringRecording() {
+        app.launchArguments = ["-AppleLanguages","(en)","-isolatedTrips","-ReviewSections","milestones",
+                               "-hapticTurns","NO","-voiceTurns","NO"]
+        app.launch()
+        XCTAssertTrue(app.buttons["pause"].waitForExistence(timeout:15))
+        func openSetting() -> XCUIElement {
+            press("settings")
+            XCTAssertTrue(app.buttons["closeSheet"].waitForExistence(timeout:6))
+            let row = app.switches["keepScreenAwake"].firstMatch
+            for _ in 0..<3 where !row.isHittable { app.swipeUp() }
+            XCTAssertTrue(row.isHittable)
+            return row
+        }
+        func toggle(_ row:XCUIElement,to value:String) {
+            row.coordinate(withNormalizedOffset:CGVector(dx:1,dy:0.5))
+                .withOffset(CGVector(dx:row.frame.width > 110 ? -44 : -25,dy:0)).tap()
+            let updated = XCTNSPredicateExpectation(predicate:NSPredicate(format:"value == %@",value),object:row)
+            wait(for:[updated],timeout:5)
+        }
+        let row = openSetting()
+        let initial = row.value as? String ?? ""
+        XCTAssertTrue(["0","1"].contains(initial))
+        let changed = initial == "1" ? "0" : "1"
+        toggle(row,to:changed)
+        press("closeSheet")
+        XCTAssertTrue(app.buttons["pause"].isHittable)
+        let reopened = openSetting()
+        XCTAssertEqual(reopened.value as? String,changed)
+        toggle(reopened,to:initial)
+        press("closeSheet")
+        XCTAssertTrue(app.buttons["pause"].isHittable)
+    }
+
     func testMapOnlyPreference() {
         app.launchArguments = ["-AppleLanguages","(en)","-isolatedTrips"]
         app.launch()
