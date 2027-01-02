@@ -23,6 +23,8 @@ struct Workout: Codable, Sendable, Equatable {
     var breakLog: BreakLog?
     // Also survives a brief rollback if Resume ride is undone.
     var lastMilestoneKM: Int?
+    // Optional for drafts written before saved-walk reminders were introduced.
+    var startedWalks: Set<Int>?
     var canSave: Bool { distance > 1 || (walks?.total ?? 0) > 1 }
     var referenceAltitude: Double?
     var previous: Sample?
@@ -261,7 +263,9 @@ private final class DraftWriter: Sendable {
     }
 
     func skipDiscovery(_ id:Int) {
-        guard upcomingDiscovery?.id == id, navigator.dismissed.insert(id).inserted else { return }
+        guard walkAhead?.walk.stop.id == id || upcomingDiscovery?.id == id,
+              navigator.dismissed.insert(id).inserted else { return }
+        if inspectedWalkID == id { recenterRide() }
         offerUndo(.skipped(id))
     }
 
@@ -352,6 +356,7 @@ private final class DraftWriter: Sendable {
     var northUp = false
     var showTabs = true
     var focusPoint: Geo?
+    var inspectedWalkID: Int?
     var resetMap = UUID()
     var denied = false
     var restoring = false
@@ -604,6 +609,7 @@ private final class DraftWriter: Sendable {
 
     func frame(_ point: Geo? = nil) {
         nearbyDestination = nil
+        inspectedWalkID = nil
         focusPoint = point
         follow = false
         resetMap = UUID()
@@ -793,10 +799,12 @@ private final class DraftWriter: Sendable {
             recordingSince = Date()
             // The walk action is offered up to 60 m from the trailhead. A
             // rider can park just outside the automatic arrival radius.
-            if let stopID, workout.arrived[stopID] == nil,
+            if let stopID,
                abs(track.stops[stopID].meters - progress) <= 60,
-               trip?.stops[stopID].isWalk ?? (stopID == 12) {
-                workout.arrived[stopID] = now
+               plannedWalk(at:stopID) != nil {
+                if workout.startedWalks == nil { workout.startedWalks = [] }
+                workout.startedWalks?.insert(stopID)
+                if workout.arrived[stopID] == nil { workout.arrived[stopID] = now }
                 visited.insert(stopID)
             }
             if !restoredWalking && bike == nil && canSaveBike {
@@ -861,6 +869,7 @@ private final class DraftWriter: Sendable {
     }
 
     func resumeCycling() {
+        inspectedWalkID = nil
         nearbyDestination = nil
         if previewing {
             walkMap = false
@@ -1140,7 +1149,7 @@ private final class DraftWriter: Sendable {
         visited.insert(stop.id)
         workout.arrived[stop.id] = date
         if !simulated && !stale { UINotificationFeedbackGenerator().notificationOccurred(.success) }
-        let hasWalk = trip.map { $0.stops[stop.id].isWalk } ?? (stop.id == 12 && plan.walkMinutes > 0)
+        let hasWalk = plannedWalk(at:stop.id) != nil
         let detail = trip.map { $0.stops[stop.id].note } ?? stop.junction
         if !stale { notify(title: stop.title, body: hasWalk
                ? t("Park your bike and start the walk.", "Припаркуйте велосипед і почніть прогулянку.")

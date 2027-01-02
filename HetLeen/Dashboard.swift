@@ -45,6 +45,7 @@ struct Dashboard: View {
         .animation(reduceMotion ? nil : .smooth(duration:0.24),value:ride.walkMap)
         .animation(reduceMotion ? nil : .smooth(duration:0.28),value:ride.active)
         .animation(reduceMotion ? nil : .smooth(duration:0.28),value:ride.upcomingDiscovery?.id)
+        .animation(reduceMotion ? nil : .smooth(duration:0.24),value:ride.walkAhead?.walk.stop.id)
         .animation(reduceMotion ? nil : .smooth(duration:0.22),value:ride.compactDiscovery)
         .animation(reduceMotion ? nil : .smooth(duration:0.22),value:ride.undoID)
         .gesture(DragGesture(minimumDistance:25).onEnded { value in
@@ -212,6 +213,9 @@ struct Dashboard: View {
                         .accessibilityIdentifier("undoRideAction")
                 }.foregroundStyle(Color.accent).lineLimit(1).minimumScaleFactor(0.8)
                     .padding(.horizontal,14).background(Color.accent.opacity(0.09),in:.capsule)
+            } else if let approach = ride.walkAhead {
+                WalkAheadCard(approach:approach).id(approach.walk.stop.id)
+                    .transition(reduceMotion ? .opacity : .move(edge:.bottom).combined(with:.opacity))
             } else if let place = ride.upcomingDiscovery {
                 DiscoveryCard(stop:place).id(place.id).transition(.move(edge:.bottom).combined(with:.opacity))
             }
@@ -309,7 +313,7 @@ struct Guidance: View {
     var body: some View {
         let s = ride.next
         let arrived = ride.remaining <= 25
-        let atPark = ride.trip == nil && abs(ride.progress-Track.loop.stops[12].meters) < 50
+        let atPark = ride.includesParkWalk && abs(ride.progress-Track.loop.stops[12].meters) < 50
         let walk = ride.stale ? nil : ride.nearestPlannedWalk(within:60)
         let near = walk ?? ride.track.stops.first { ($0.highlight || ride.trip != nil && $0.id > 0) && abs($0.meters-ride.progress) < 60 }
         let off = ride.offRoute

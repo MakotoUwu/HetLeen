@@ -28,7 +28,8 @@ struct RideMap: View {
                                                     following:ride.follow,walking:ride.walkMap,moving:ride.movingCourse),
                     showsCourse:ride.previewing || ride.movingCourse,
                     mode:mode, pitch:pitch,autoZoom:autoZoom,locked:locked,zoom:zoom,reset:ride.resetMap,
-                    browsing:ride.browsing,walking:ride.walkMap,showTrails:layers.trails || ride.walkMap,
+                    browsing:ride.browsing,walking:ride.walkMap,includesParkWalk:ride.includesParkWalk,
+                    showTrails:layers.trails || ride.walkMap,
                     reduceMotion:reduceMotion,progress:ride.progress,position:ride.actualPosition,heading:ride.direction,
                     northUp:ride.northUp,following:ride.follow,parking:ride.bike,visited:ride.visited,
                     arrivals:ride.active && !ride.previewing && !ride.walkMap ? ride.schedule.mapTimes : [],
@@ -176,7 +177,7 @@ struct RideMap: View {
                                 .shadow(color:.black.opacity(0.12),radius:6,y:2)
                         }.buttonStyle(.plain).accessibilityLabel(t("Explore nearby","Що поруч"))
                             .accessibilityIdentifier("nearby")
-                    } else if ride.active && !ride.previewing {
+                    } else if ride.active && !ride.previewing && !ride.showingSavedWalkAction {
                         Button { ride.parkAndExplore() } label: {
                             Label(ride.restoredWalking ? t("Continue walk","Далі пішки") : t("Park & Explore","Зупинка й прогулянка"),systemImage:"figure.walk")
                                 .labelStyle(TightLabel())
@@ -203,8 +204,7 @@ struct RideMap: View {
                         .shadow(color:.black.opacity(0.15),radius:6,y:2)
                     Button {
                         if ride.active && ride.mode != .paused {
-                            ride.nearbyDestination = nil
-                            ride.follow = true; ride.resetMap = UUID()
+                            ride.recenterRide()
                         } else { ride.locate() }
                     } label: { Disk(symbol:ride.follow ? "location.fill" : "location", label:t("My location","Моє місце"),selected:ride.follow) }
                         .buttonStyle(.plain).accessibilityIdentifier("locate")

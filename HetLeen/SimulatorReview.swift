@@ -87,6 +87,20 @@ import QuartzCore
 
     static func run(_ ride:Ride,_ context:ModelContext) async {
         guard !sections.isEmpty else { return }
+        if sections == "walkAhead" || sections == "walkArrival" {
+            ride.showRoute()
+            ride.start()
+            let remaining = sections == "walkAhead" ? 199.9 : 7.0
+            let distance = ride.track.stops[12].meters - remaining
+            ride.workout.progress = distance
+            ride.workout.distance = distance
+            ride.workout.moving = distance/5
+            ride.workout.started = Date().addingTimeInterval(-ride.workout.moving)
+            ride.receive(CLLocation(coordinate:ride.track.at(distance).cl,altitude:4,horizontalAccuracy:3,
+                                    verticalAccuracy:3,course:ride.track.bearing(distance),
+                                    speed:remaining < 35 ? 0 : 5,timestamp:Date()))
+            return
+        }
         if sections == "milestones" {
             // Each threshold is crossed by two real location callbacks. Only
             // the distance between test sections is advanced artificially.

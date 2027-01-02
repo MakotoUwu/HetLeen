@@ -100,6 +100,7 @@ struct VectorMap: UIViewRepresentable {
     var reset: UUID
     var browsing: Bool
     var walking: Bool
+    var includesParkWalk: Bool
     var showTrails: Bool
     var reduceMotion: Bool
     var progress: Double
@@ -124,7 +125,8 @@ struct VectorMap: UIViewRepresentable {
         wantsPhone == other.wantsPhone && showsCourse == other.showsCourse &&
         showSights == other.showSights && showTrails == other.showTrails && reduceMotion == other.reduceMotion && destination == other.destination &&
         trailVersion == other.trailVersion && saver == other.saver && rejoinRevision == other.rejoinRevision &&
-        browsing == other.browsing && walking == other.walking && style == other.style && zoom == other.zoom &&
+        browsing == other.browsing && walking == other.walking && includesParkWalk == other.includesParkWalk &&
+        style == other.style && zoom == other.zoom &&
         following == other.following && position == other.position && progress == other.progress &&
         heading == other.heading && pitch == other.pitch && mode == other.mode &&
         northUp == other.northUp && locked == other.locked && autoZoom == other.autoZoom &&
@@ -157,7 +159,7 @@ struct VectorMap: UIViewRepresentable {
     private var manualZoom: Double?
     private var browseCamera: (center:Geo, zoom:Double)?
     private var activePack: MapPack?
-    private typealias Pin = (Geo,UIButton,CGPoint)
+    private typealias Pin = (Geo,UIButton,CGPoint,alternate:CGPoint?)
     private var buttons: [Pin] = []
     private var ridePins: [Pin] = []
     private var heritage: [(Geo,UIButton)] = []
@@ -314,13 +316,14 @@ struct VectorMap: UIViewRepresentable {
         if old.showTrails != next.showTrails, ready, let style = map.style {
             style.setWalkingLayers(visible:config.showTrails)
         }
+        let routeChanged = old.routeRevision != next.routeRevision || old.includesParkWalk != next.includesParkWalk
         let geometry = old.browsing != next.browsing || old.walking != next.walking ||
-            old.routeRevision != next.routeRevision || old.walkStopID != next.walkStopID
+            routeChanged || old.walkStopID != next.walkStopID
         let destinationChanged = old.destination != next.destination
         let changed = geometry || next.reset != old.reset || destinationChanged
         if old.routeRevision != next.routeRevision { anchors = ArrowCache() }
         let timingChanged = old.arrivals.isEmpty != next.arrivals.isEmpty
-        if old.routeRevision != next.routeRevision || next.visited != old.visited || next.browsing || timingChanged {
+        if routeChanged || next.visited != old.visited || next.browsing || timingChanged {
             ridePins.removeAll()
         }
         if old.showSights != next.showSights || geometry { rebuildSights() }
@@ -334,7 +337,7 @@ struct VectorMap: UIViewRepresentable {
             requestFraming()
             manualZoom = nil
             if geometry, ready, let style = map.style {
-                if next.browsing || old.browsing || old.routeRevision != next.routeRevision {
+                if next.browsing || old.browsing || routeChanged {
                     drawTrack(style)
                 } else {
                     updateTrackMode(style)
@@ -498,6 +501,7 @@ struct VectorMap: UIViewRepresentable {
             let fitTrail = log.count > 1 && (ride.retracing || ride.walkTrack == nil)
             let freeWalkCenter:Geo? = config.walking && ride.walkTrack == nil && !fitTrail
                 ? ride.bike ?? ride.walkPoint ?? config.position ?? ride.track.at(ride.progress) : nil
+            let inspection = config.walking ? nil : ride.inspectedWalkID.flatMap { ride.plannedWalk(at:$0) }
             if config.browsing {
                 var point = Self.browseCenter(ride,packs:packs)
                 var zoom = ride.focusPoint == nil ? 13.5 : 15.3
@@ -508,7 +512,8 @@ struct VectorMap: UIViewRepresentable {
                 showArea(point)
                 let altitude = MLNAltitudeForZoomLevel(zoom,0,point.lat,bounds.size)
                 camera = MLNMapCamera(lookingAtCenter:point.cl,altitude:altitude,pitch:0,heading:0)
-            } else if let point = ride.focusPoint ?? freeWalkCenter, (config.destination?.path?.count ?? 0) < 2 {
+            } else if let point = ride.focusPoint ?? freeWalkCenter, inspection?.path == nil,
+                      (config.destination?.path?.count ?? 0) < 2 {
                 showArea(point)
                 let alt = MLNAltitudeForZoomLevel(config.walking ? 17:15.3,0,point.lat,bounds.size)
                 camera = MLNMapCamera(lookingAtCenter:point.cl,altitude:alt,pitch:0,heading:0)
@@ -518,6 +523,13 @@ struct VectorMap: UIViewRepresentable {
                     points = path + [destination.point]
                 } else if fitTrail { points = log + [ride.bike,config.position].compactMap { $0 } }
                 else if config.walking, ride.trip == nil { points.append(contentsOf:ParkData.pois.map(\.point)) }
+                else if let inspection, let walk = inspection.path {
+                    points = walk.points + [inspection.stop.point]
+                } else if !config.walking {
+                    for walk in ride.plannedWalks {
+                        if let path = walk.path { points.append(contentsOf:path.points) }
+                    }
+                }
                 guard let first = points.first else { return }
                 var sw = first, ne = first
                 for p in points.dropFirst() {
@@ -531,7 +543,14 @@ struct VectorMap: UIViewRepresentable {
                 flat.heading = 0
                 flat.pitch = 0
                 let extra = config.destination == nil ? 0 : min(62,bounds.height*0.12)
-                camera = map.camera(flat,fitting:area,edgePadding:.init(top:v+extra,left:h,bottom:v*0.80,right:h))
+                var padding = UIEdgeInsets(top:v+extra,left:h,bottom:v*0.80,right:h)
+                if inspection != nil {
+                    // Leave room for both guidance rows, the map buttons
+                    // and the cycling controls above the panel.
+                    padding = UIEdgeInsets(top:min(258,bounds.height*0.48),left:min(84,bounds.width*0.22),
+                                           bottom:min(124,bounds.height*0.24),right:min(58,bounds.width*0.15))
+                }
+                camera = map.camera(flat,fitting:area,edgePadding:padding)
             }
             move(camera,ease:ease)
         }
@@ -573,7 +592,7 @@ struct VectorMap: UIViewRepresentable {
                 layer.isVisible = visible
             }
         }
-        show(["approach","rim","active","walk-overlay","done","rejoin"],!walking)
+        show(["approach","rim","active","walk-outline","walk-overlay","done","rejoin"],!walking)
         show(["context-rim","context"],walking && !planned)
         show(["foot-rim","foot-active"],planned)
         show(["guide-space"],!planned)
@@ -590,7 +609,7 @@ struct VectorMap: UIViewRepresentable {
     }
 
     private func drawTrack(_ style:MLNStyle) {
-        for name in ["done","active","rim","context-rim","context","foot-rim","foot-active","approach","walk-overlay","trail-rim","trail","rejoin","back","nearby-rim","nearby-path","guide-space","foot-space"] {
+        for name in ["done","active","rim","context-rim","context","foot-rim","foot-active","approach","walk-outline","walk-overlay","trail-rim","trail","rejoin","back","nearby-rim","nearby-path","guide-space","foot-space"] {
             if let layer = style.layer(withIdentifier:name) { style.removeLayer(layer) }
         }
         for name in ["guide","foot-guide","progress","rental","side-tracks","breadcrumb","return","nearby"] {
@@ -598,13 +617,16 @@ struct VectorMap: UIViewRepresentable {
         }
         progressSource = nil; lastProgress = -100; drawnWalkID = nil
         guard !config.browsing else { return }
-        func line(_ name:String,_ source:MLNShapeSource,_ color:UIColor,_ width:Double,_ dash:Bool = false) {
+        func line(_ name:String,_ source:MLNShapeSource,_ color:UIColor,_ width:Double,_ dash:Bool = false, dashLength:Double? = nil) {
             let layer = MLNLineStyleLayer(identifier:name,source:source)
             layer.lineColor = NSExpression(forConstantValue:color)
             layer.lineWidth = NSExpression(forConstantValue:width)
             layer.lineJoin = NSExpression(forConstantValue:"round")
             layer.lineCap = NSExpression(forConstantValue:"round")
-            if dash { layer.lineDashPattern = NSExpression(forConstantValue:[1.4,1.4]) }
+            if dash || dashLength != nil {
+                let unit = dashLength.map { $0 / width } ?? 1.4
+                layer.lineDashPattern = NSExpression(forConstantValue:[unit,unit])
+            }
             style.addLayer(layer)
         }
         if ride.trip == nil {
@@ -624,18 +646,19 @@ struct VectorMap: UIViewRepresentable {
         line("foot-active",walking,UIColor(Color.violet),6.6,true)
         config.style.reserveTrack(in:style,source:s,name:"guide-space")
         config.style.reserveTrack(in:style,source:walking,name:"foot-space")
-        if let trip = ride.trip {
-            let walks = trip.stops.compactMap(\.walk).flatMap(\.segments)
-            if !walks.isEmpty {
-                let foot = MLNShapeSource(identifier:"side-tracks",shape:shape(walks),options:nil)
-                style.addSource(foot)
-                line("walk-overlay",foot,UIColor(Color.violet),4.6,true)
-            }
-        }
         let p = MLNShapeSource(identifier:"progress",shape:nil,options:nil)
         style.addSource(p); progressSource = p
         config.style.addCyclingStroke(.riddenEdge,in:style,source:p,name:"done")
         updateProgress()
+        // Planned paths stay independent of the general walking network.
+        // Match the dash spacing across both widths so shared roads show through.
+        let walks = ride.plannedWalks.compactMap(\.path).flatMap(\.segments)
+        if !walks.isEmpty {
+            let foot = MLNShapeSource(identifier:"side-tracks",shape:shape(walks),options:nil)
+            style.addSource(foot)
+            line("walk-outline",foot,night ? .black : .white,7.6,dashLength:10)
+            line("walk-overlay",foot,UIColor(Color(hex:night ? 0xC7A6FF : 0x7543C7)),5,dashLength:10)
+        }
         let crumbs = MLNShapeSource(identifier:"breadcrumb",shape:nil,options:nil)
         let back = MLNShapeSource(identifier:"return",shape:nil,options:nil)
         style.addSource(crumbs)
@@ -671,7 +694,7 @@ struct VectorMap: UIViewRepresentable {
     }
 
     private func pin(_ point:Geo,_ title:String,_ id:String,_ action:Panel,_ offset:CGPoint = .zero,
-                     size:CGFloat = 32, color:UIColor = UIColor(Color.pine), image:UIImage? = nil, label:String? = nil) {
+                     alternate:CGPoint? = nil, size:CGFloat = 32, color:UIColor = UIColor(Color.pine), image:UIImage? = nil, label:String? = nil) {
         let b = UIButton(type:.custom)
         b.accessibilityLabel = title; b.accessibilityIdentifier = id
         b.frame.size = CGSize(width:size,height:size)
@@ -693,7 +716,7 @@ struct VectorMap: UIViewRepresentable {
         }
         b.addAction(UIAction { [weak self] _ in self?.ride.panel = action },for:.touchUpInside)
         insertSubview(b,belowSubview:dot)
-        buttons.append((point,b,offset))
+        buttons.append((point,b,offset,alternate))
     }
     // Project optional landmarks last so they never displace navigation pins or ETAs.
     private func rebuildSights() {
@@ -747,25 +770,33 @@ struct VectorMap: UIViewRepresentable {
             }
         } else if !ridePins.isEmpty {
             buttons = ridePins
-            for (_,button,_) in buttons { insertSubview(button,belowSubview:dot) }
+            for (_,button,_,_) in buttons { insertSubview(button,belowSubview:dot) }
         } else {
             let isBuiltIn = ride.trip == nil
             var indices: [Int]
             if let trip = ride.trip {
-                indices = trip.stops.indices.filter { trip.stops[$0].isWalk } + trip.stops.indices.filter { !trip.stops[$0].isWalk }
+                indices = Array(trip.stops.indices)
             } else { indices = [0,3,7,9,12,2,4,5,6,8,10,11,1,13] }
             // A loop shares its pin. Once riding, tapping it should open the finish.
             if !config.arrivals.isEmpty && ride.track.isLoop {
                 let end = ride.track.stops.count - 1
                 indices.removeAll { $0 == 0 || $0 == end }
-                indices.insert(end,at:0)
+                // Don't hide a saved walk at the start of a loop.
+                let shared = ride.plannedWalk(at:0) != nil && ride.plannedWalk(at:end) == nil ? 0 : end
+                indices.insert(shared,at:0)
             }
+            let walks = Dictionary(uniqueKeysWithValues:ride.plannedWalks.map { ($0.stop.id,$0) })
+            // Reserve the start (or shared finish) first. At overview zoom a
+            // nearby walking pin can otherwise hide the start of the ride.
+            let rest = indices.dropFirst()
+            indices = Array(indices.prefix(1)) + rest.filter { walks[$0] != nil } + rest.filter { walks[$0] == nil }
             for id in indices {
                 let stop = ride.track.stops[id]
                 let custom = ride.trip?.stops[id]
-                if custom?.isWalk == true {
-                    pin(stop.point,stop.title,"pin\(id)",.tripStop(id),size:38,
-                        color:UIColor(Color.violet),image:UIImage(systemName:"figure.walk"))
+                if let walk = walks[id] {
+                    let name = t("Walk","Прогулянка") + " · " + walk.subtitle
+                    pin(stop.point,name,"pin\(id)",isBuiltIn ? .checkpoint(id) : .tripStop(id),CGPoint(x:0,y:-24),
+                        alternate:CGPoint(x:-26,y:4),size:38,color:UIColor(Color.violet),image:UIImage(systemName:"figure.walk"))
                     continue
                 }
                 let photo = isBuiltIn && [3,7,9,12].contains(id) ? UIImage(named:"Offline/"+Picture.key(id)+".jpg") : custom?.photo.flatMap{UIImage(data:$0)}
@@ -782,7 +813,7 @@ struct VectorMap: UIViewRepresentable {
         }
     }
     private func addArrivalLabels() {
-        for (_,button,_) in buttons {
+        for (_,button,_,_) in buttons {
             guard let key = button.accessibilityIdentifier, key.hasPrefix("pin"),
                   let index = Int(key.dropFirst(3)) else { continue }
             let label = UILabel(frame:CGRect(x:0,y:0,width:52,height:23))
@@ -860,9 +891,16 @@ struct VectorMap: UIViewRepresentable {
         let box = bounds.insetBy(dx:-22,dy:-22)
         var used = [CGRect]()
         used.reserveCapacity(buttons.count)
-        for (p,b,shift) in buttons {
-            let xy = screen(p)+shift
+        for (p,b,shift,alternate) in buttons {
+            let anchor = screen(p)
+            var xy = anchor + shift
             guard xy.x.isFinite, xy.y.isFinite else { b.isHidden = true; continue }
+            if let alternate {
+                let marker = b.bounds.offsetBy(dx:xy.x-b.bounds.midX,dy:xy.y-b.bounds.midY)
+                if used.contains(where: { $0.intersects(marker) }) {
+                    xy = anchor + alternate
+                }
+            }
             guard box.contains(xy) else { b.isHidden = true; continue }
             if b.center != xy { b.center = xy }
             let frame = b.frame
