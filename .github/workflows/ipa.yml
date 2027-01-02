@@ -3,12 +3,12 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['docs/releases/1.7.0.md']
+    paths: ['docs/releases/1.7.1.md']
 
 permissions: {}
 
 concurrency:
-  group: hetleen-ipa-v1.7.0
+  group: hetleen-ipa-v1.7.1
   cancel-in-progress: false
 
 jobs:
@@ -17,7 +17,7 @@ jobs:
       github.repository == 'MakotoUwu/HetLeen' &&
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'workflow_dispatch' ||
-       github.event.head_commit.message == 'Release Het Leen 1.7.0 for Sideloadly')
+       github.event.head_commit.message == 'Release Het Leen 1.7.1 for Sideloadly')
     runs-on: xcode-27
     timeout-minutes: 20
     permissions:
@@ -35,13 +35,13 @@ jobs:
         env:
           DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
         run: Tools/build-ipa.sh
-      - name: Publish v1.7.0 with the IPA and checksum
+      - name: Publish v1.7.1 with the IPA and checksum
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          (cd build && shasum -a 256 -c HetLeen-1.7.0-unsigned.ipa.sha256)
-          gh release create v1.7.0 \
-            build/HetLeen-1.7.0-unsigned.ipa build/HetLeen-1.7.0-unsigned.ipa.sha256 \
+          (cd build && shasum -a 256 -c HetLeen-1.7.1-unsigned.ipa.sha256)
+          gh release create v1.7.1 \
+            build/HetLeen-1.7.1-unsigned.ipa build/HetLeen-1.7.1-unsigned.ipa.sha256 \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "Het Leen 1.7.0 · Still and animated ride cards" --notes-file docs/releases/1.7.0.md
-          gh release view v1.7.0 --repo "$GITHUB_REPOSITORY" --json url,assets
+            --title "Het Leen 1.7.1 · Replay your ride on a real map" --notes-file docs/releases/1.7.1.md
+          gh release view v1.7.1 --repo "$GITHUB_REPOSITORY" --json url,assets

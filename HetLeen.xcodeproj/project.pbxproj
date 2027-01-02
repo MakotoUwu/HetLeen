@@ -21,6 +21,7 @@
 		2D36575893B23762024A51FF /* ExploreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6314B08BF19F7A9AB06F429 /* ExploreTests.swift */; };
 		35BE9B80BDB7DE10974A0AF5 /* RideLive.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = AC3892B6C492B47B9C0DC0D0 /* RideLive.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		3632B5AE7810DD5B4E7821CB /* RideMap.swift in Sources */ = {isa = PBXBuildFile; fileRef = C217E55249E0259C6362143C /* RideMap.swift */; };
+		36E9603774BE7E7BC532485C /* RideCardMap.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1C54908D50D56603FB2E8E9 /* RideCardMap.swift */; };
 		3854220F0AD451777B20C769 /* MemoryReplayTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C92421CB104823319E60D6A5 /* MemoryReplayTests.swift */; };
 		3D8048781FBC4A7432371F22 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 322FD889C94212A76BA26324 /* Assets.xcassets */; };
 		42F513031C766BD751DA2AB1 /* RecapMap.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A4D5B19F0B8ECEEDC6523C7 /* RecapMap.swift */; };
@@ -184,6 +185,7 @@
 		AB3946D6DA3D57F799E1F7E1 /* BuilderGraph.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BuilderGraph.swift; sourceTree = "<group>"; };
 		AC3892B6C492B47B9C0DC0D0 /* RideLive.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = RideLive.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		B06499DF2AC874D175EADD47 /* TripPlan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TripPlan.swift; sourceTree = "<group>"; };
+		B1C54908D50D56603FB2E8E9 /* RideCardMap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RideCardMap.swift; sourceTree = "<group>"; };
 		B1F835FA2A7E2E930755A094 /* RideCardArtwork.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RideCardArtwork.swift; sourceTree = "<group>"; };
 		B464FAB7339F51119B807824 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		C217E55249E0259C6362143C /* RideMap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RideMap.swift; sourceTree = "<group>"; };
@@ -263,6 +265,7 @@
 				FC553B2EBAE3F8AE4D571597 /* Recording.swift */,
 				F3D0AD9AA71486E41BC63AF3 /* RideBreaks.swift */,
 				B1F835FA2A7E2E930755A094 /* RideCardArtwork.swift */,
+				B1C54908D50D56603FB2E8E9 /* RideCardMap.swift */,
 				C77D486504F9BE94146B187B /* RideCardMovie.swift */,
 				3B90E1E0DDF415BEA4759AF1 /* RideCardShare.swift */,
 				C217E55249E0259C6362143C /* RideMap.swift */,
@@ -613,6 +616,7 @@
 				497DE2A0A344F51385B11A7C /* RideActivity.swift in Sources */,
 				1AB48EE88B78268DCC139E8B /* RideBreaks.swift in Sources */,
 				923E9ACB5C78EAC735831B54 /* RideCardArtwork.swift in Sources */,
+				36E9603774BE7E7BC532485C /* RideCardMap.swift in Sources */,
 				EF29D253F896F388F25FE8A3 /* RideCardMovie.swift in Sources */,
 				0FBAA2DA69FD7C6C3C5BE136 /* RideCardShare.swift in Sources */,
 				3632B5AE7810DD5B4E7821CB /* RideMap.swift in Sources */,
@@ -790,7 +794,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 19;
+				CURRENT_PROJECT_VERSION = 20;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
@@ -811,7 +815,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LEEN_BUNDLE_ID = com.example.HetLeen;
-				MARKETING_VERSION = 1.7.0;
+				MARKETING_VERSION = 1.7.1;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -860,7 +864,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 19;
+				CURRENT_PROJECT_VERSION = 20;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -875,7 +879,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LEEN_BUNDLE_ID = com.example.HetLeen;
-				MARKETING_VERSION = 1.7.0;
+				MARKETING_VERSION = 1.7.1;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";

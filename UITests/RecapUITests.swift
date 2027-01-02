@@ -66,6 +66,43 @@ import XCTest
         XCTAssertTrue(app.buttons["copyRideImage"].isHittable)
     }
 
+    func testShareMapRideMotionAndReturnToIllustration() {
+        openRecap()
+        tap("memoryShare")
+        let background = app.segmentedControls["cardBackground"]
+        let format = app.segmentedControls["cardFormat"]
+        let notice = app.staticTexts["cardMapNotice"]
+        let image = app.buttons["shareRideImage"]
+        XCTAssertTrue(background.waitForExistence(timeout:8))
+        background.buttons["Map"].tap()
+        XCTAssertTrue(notice.waitForExistence(timeout:15))
+        XCTAssertTrue(image.wait(for:\.isHittable,toEqual:true,timeout:5))
+        XCTAssertTrue(image.isEnabled)
+        capture("Map still preview")
+
+        format.buttons["Motion"].tap()
+        let video = app.buttons["shareRideVideo"]
+        XCTAssertTrue(video.waitForExistence(timeout:8))
+        XCTAssertTrue(video.wait(for:\.isEnabled,toEqual:true,timeout:30))
+        XCTAssertTrue(background.buttons["Map"].isSelected)
+        capture("Map motion preview")
+        tap("shareRideVideo")
+        let sheet = app.otherElements["ShareSheet.RemoteContainerView"].firstMatch
+        XCTAssertTrue(sheet.waitForExistence(timeout:8))
+        XCTAssertTrue(app.buttons["Close"].wait(for:\.isHittable,toEqual:true,timeout:6))
+        capture("Map video options")
+        tap("Close")
+        XCTAssertTrue(sheet.waitForNonExistence(timeout:6))
+
+        format.buttons["Still"].tap()
+        XCTAssertTrue(notice.waitForExistence(timeout:8))
+        background.buttons["Illustration"].tap()
+        XCTAssertTrue(notice.waitForNonExistence(timeout:5))
+        XCTAssertTrue(image.wait(for:\.isHittable,toEqual:true,timeout:5))
+        XCTAssertTrue(image.isEnabled)
+        capture("Back to illustration")
+    }
+
     func testSaveOpensRecapAndReopensFromHistory() {
         openRecap()
         tap("recapPlay")

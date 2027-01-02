@@ -45,6 +45,7 @@ struct VectorStyle: Equatable {
     var amenities: Bool
     var version: Int
     var highways: Bool = true
+    var rideCard: Bool = false
 
     // On a shared road each OSM route relation has its own feature. Filter
     // the relation, so a local junction route on the same road stays visible.
@@ -90,10 +91,10 @@ struct VectorStyle: Equatable {
             (base,text,roadEdge,water) = ("#F7F7F6","#2C2A36","#C4C3C6","#BBD8E3")
             landOpacity = 0.19
         default:
-            base = ink(focus ? "#f3f4ef":"#f7f5e8","#142926")
+            base = rideCard ? "#102730" : ink(focus ? "#f3f4ef":"#f7f5e8","#142926")
             text = ink("#364740","#D2E5DA")
             roadEdge = ink("#c9c6b9","#132523")
-            water = ink("#a2d5e8","#195372")
+            water = rideCard ? "#297E9B" : ink("#a2d5e8","#195372")
             landOpacity = focus ? 0.43 : 1
         }
         var layers: [JSON] = [["id":"background","type":"background","paint":["background-color":base]]]
@@ -102,6 +103,9 @@ struct VectorStyle: Equatable {
             let source = "area-\(i)"
             sources[source] = ["type":"vector","url":"pmtiles://"+pack.url.absoluteString]
             func add(_ layer:String,_ name:String,_ type:String,_ paint:JSON, layout:JSON = [:], zoom:Int = 8, filter:[Any] = []) {
+                // Leave navigation overlays out of the exported map. The two
+                // saturated lines on the card belong to the recording.
+                if rideCard && ["bike","access","rail"].contains(name) { return }
                 var spec:JSON = ["id":source+"-"+name,"source":source,"source-layer":layer,"type":type,"paint":paint,"minzoom":zoom]
                 if !layout.isEmpty { spec["layout"] = layout }
                 if !filter.isEmpty { spec["filter"] = filter }

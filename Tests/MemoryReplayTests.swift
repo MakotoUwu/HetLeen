@@ -159,6 +159,85 @@ final class MemoryReplayTests: XCTestCase {
     }
 
     #if DEBUG && targetEnvironment(simulator)
+    func testMapCardRequiresOnePackCoveringBothActivities() throws {
+        let packs = MapPack.all()
+        let loop = Track.loop.gpx(title:"Het Leen")
+        let ride = try MemoryReplay(ride:loop,walking:nil)
+        XCTAssertNil(RideCardMap.Viewport(ride,packs:[]))
+        XCTAssertEqual(RideCardMap.Viewport(ride,packs:packs)?.pack.name,"Eeklo")
+        let other = try Track(points:[Geo(51.04,3.72),Geo(51.05,3.72)])
+        let mixed = try MemoryReplay(ride:loop,walking:other.gpx(title:"Walk",walking:true))
+        XCTAssertNotNil(mixed.walk)
+        XCTAssertNil(RideCardMap.Viewport(mixed,packs:packs))
+    }
+
+    @MainActor func testMapCardProjectsShortWalkAndWideRide() async throws {
+        let walk = try Track(points:[Geo(51.054,3.722),Geo(51.0541,3.722)])
+        let onFoot = try MemoryReplay(ride:Data(),walking:walk.gpx(title:"Walk",walking:true))
+        let gent = try await RideCardMap.render(onFoot)
+        XCTAssertTrue(gent.bike.isEmpty)
+        XCTAssertEqual(gent.walk.count,2)
+        XCTAssertEqual(gent.walk[0].x,180,accuracy:1)
+        XCTAssertGreaterThan(gent.walk[0].y,gent.walk[1].y)
+        let track = try Track(points:[Geo(51.026,4.43),Geo(51.026,4.51)])
+        let ride = try MemoryReplay(ride:track.gpx(title:"Ride"),walking:nil)
+        let mechelen = try await RideCardMap.render(ride)
+        XCTAssertTrue(mechelen.walk.isEmpty)
+        XCTAssertEqual(mechelen.bike.count,2)
+        XCTAssertEqual(mechelen.bike[0].x,28,accuracy:1)
+        XCTAssertEqual(mechelen.bike[1].x,332,accuracy:1)
+        XCTAssertEqual(mechelen.bike[0].y,mechelen.bike[1].y,accuracy:0.1)
+    }
+
+    @MainActor func testMapCardCancelsAndRejectsUncoveredLocations() async throws {
+        let track = try Track(points:[Geo(48.85,2.35),Geo(48.86,2.36)])
+        let replay = try MemoryReplay(ride:track.gpx(title:"Ride"),walking:nil)
+        do {
+            _ = try await RideCardMap.render(replay)
+            XCTFail("Expected a coverage notice")
+        } catch RideCardMap.Failure.outsideCoverage {}
+        let example = MemorySource.example()
+        let local = try MemoryReplay(ride:example.bike,walking:example.walk)
+        let task = Task { try await RideCardMap.render(local) }
+        task.cancel()
+        do {
+            _ = try await task.value
+            XCTFail("Cancelled map should never be offered for sharing")
+        } catch is CancellationError {}
+    }
+
+    @MainActor func testExportExampleMapCard() async throws {
+        var source = MemorySource.example()
+        source.elapsed = source.moving + 3300
+        let replay = try MemoryReplay(ride:source.bike,walking:source.walk)
+        let map = try await RideCardMap.render(replay)
+        XCTAssertEqual(map.bike.count,replay.bike?.points.count)
+        XCTAssertEqual(map.walk.count,replay.walk?.points.count)
+        XCTAssertFalse(map.walk.isEmpty)
+        XCTAssertEqual(map.stops.count,replay.stops.count)
+        let area = CGRect(x:22,y:88,width:316,height:247)
+        XCTAssertTrue((map.bike + map.walk).allSatisfy(area.contains))
+        let card = try XCTUnwrap(RideCardArtwork(source:source,drawing:MemoryDrawing(replay),map:map))
+        let image = try XCTUnwrap(card.still())
+        XCTAssertEqual(image.width,1080)
+        XCTAssertEqual(image.height,1350)
+        let png = try XCTUnwrap(UIImage(cgImage:image).pngData())
+        let still = XCTAttachment(data:png,uniformTypeIdentifier:UTType.png.identifier)
+        still.name = "MapCard"
+        still.lifetime = .keepAlways
+        add(still)
+        let clip = try CardMedia(type:.mpeg4Movie)
+        defer { withExtendedLifetime(clip) {} }
+        try await card.export(to:clip.url)
+        let asset = AVURLAsset(url:clip.url)
+        let duration = try await asset.load(.duration)
+        XCTAssertEqual(duration.seconds,7,accuracy:0.002)
+        let movie = XCTAttachment(data:try Data(contentsOf:clip.url),uniformTypeIdentifier:UTType.mpeg4Movie.identifier)
+        movie.name = "MapMotion"
+        movie.lifetime = .keepAlways
+        add(movie)
+    }
+
     @MainActor func testExportExampleRideCard() async throws {
         var source = MemorySource.example()
         source.elapsed = source.moving + 3300

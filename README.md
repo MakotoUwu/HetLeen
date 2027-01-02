@@ -2,7 +2,7 @@
 
 # Het Leen
 
-**[Download the iPhone app · v1.7.0](https://github.com/MakotoUwu/HetLeen/releases/download/v1.7.0/HetLeen-1.7.0-unsigned.ipa)** &nbsp; · &nbsp; [Install with Sideloadly](docs/releases/1.7.0.md) &nbsp; · &nbsp; [Release and checksum](https://github.com/MakotoUwu/HetLeen/releases/tag/v1.7.0)
+**[Download the iPhone app · v1.7.1](https://github.com/MakotoUwu/HetLeen/releases/download/v1.7.1/HetLeen-1.7.1-unsigned.ipa)** &nbsp; · &nbsp; [Install with Sideloadly](docs/releases/1.7.1.md) &nbsp; · &nbsp; [Release and checksum](https://github.com/MakotoUwu/HetLeen/releases/tag/v1.7.1)
 
 Requires iOS 18 or later. Sign the unsigned IPA with your Apple Account on a Mac or Windows PC. A free account needs a refresh every seven days. You can skip Xcode when using [Sideloadly](https://sideloadly.io/faq).
 
@@ -62,7 +62,7 @@ Planning works offline within one included region at a time. Extra PMTiles files
 | Every 5 km | A little forest scene appears over the distance for a few seconds. Only cycling counts. Turn it off under **Ride guidance → Celebrate every 5 km**. |
 | Screen while riding | The screen stays awake during a live ride with Het Leen open, even at a stop. Pause, walk, finish or leave the app to restore Auto-Lock. To change this, tap the sliders and open **Recording → Keep screen awake**. |
 | Saving power | **Ride guidance → Low power** reduces map refreshes and requests fewer cycling GPS updates. Short movements may be missed. Walking keeps its usual GPS settings. |
-| After the ride | Open **Rides → Ride recap** to follow your recording and revisit guide photos where available. In **Share card**, choose **Still** for an image or **Motion** for a seven-second video. Both show the recorded route, title, date and stats. If a chat app stalls, use **Copy image** and paste it into the chat, or **Save video** and attach the MP4 from Files. |
+| After the ride | Open **Rides → Ride recap** to follow your recording and revisit guide photos where available. In **Share card**, choose **Still** for an image or **Motion** for a seven-second video. Pick **Map** to trace your ride and walk over real roads and place names, or **Illustration** for the forest scene. Both show the recorded route, title, date and stats. If a chat app stalls, use **Copy image** and paste it into the chat, or **Save video** and attach the MP4 from Files. |
 
 ## Try the walk
 
@@ -97,6 +97,8 @@ The forecast starts at your planned speed. Once the app has enough cycling data,
 ## Read the map
 
 **Map & layers** offers Atlas, Blueprint, Contrast, Explore, Ride and Night styles. Blue lines and F numbers identify cycle highways in the installed map data. Turn these on or off separately from signed routes, the walking network, road surfaces and nearby services. A highlight does not guarantee that a route is open or separated from traffic. Use **Map key** to read the markings. Choose a centred camera, look ahead along the route or tilt the map into perspective. Slide two fingers up or down to adjust the tilt. Tap **2D** to flatten the view. **Lock map gestures** prevents accidental changes.
+
+The **Map** background on ride cards uses the same local data as the riding map. One offline region must contain the full recording including walks. Review the preview before sharing, as streets and place names can identify where you started and finished. You can always switch back to **Illustration**.
 
 The app includes [offline vector maps](Maps/README.md) around **Eeklo, Gent and Mechelen**. For another region, open **Map & layers → Offline maps** and import a compatible PMTiles file or download one by direct HTTPS link. Outside saved coverage the GPX line remains visible without the street map. A warning appears on the route card when the cycling and walking tracks do not all fit in a single saved region.
 
