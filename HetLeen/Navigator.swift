@@ -301,6 +301,7 @@ struct NavigationAccessory: View {
 
 struct GuidanceSettings: View {
     @Environment(Ride.self) private var ride
+    @AppStorage("distanceMilestones") private var milestones = true
     var body: some View {
         @Bindable var navigator = ride.navigator
         Form {
@@ -311,6 +312,9 @@ struct GuidanceSettings: View {
                 }
                 Toggle(isOn:$navigator.haptic) { Label(t("Turn vibrations","Вібрація на поворотах"),systemImage:"iphone.radiowaves.left.and.right") }
                 Toggle(isOn:$navigator.discover) { Label(t("Photo stops","Фотозупинки"),systemImage:"camera.fill") }
+                Toggle(isOn:$milestones) {
+                    Label(t("Celebrate every 5 km","Відзначати кожні 5 км"),systemImage:"flag.checkered")
+                }.accessibilityIdentifier("distanceMilestones")
             } footer: {
                 Text(t("One pulse for left, two for right. Turns follow the GPX shape. Check local signs.","Один сигнал ліворуч, два праворуч. Повороти за формою GPX. Зважайте на знаки."))
             }

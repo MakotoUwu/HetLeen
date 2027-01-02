@@ -87,6 +87,30 @@ import QuartzCore
 
     static func run(_ ride:Ride,_ context:ModelContext) async {
         guard !sections.isEmpty else { return }
+        if sections == "milestones" {
+            // Each threshold is crossed by two real location callbacks. Only
+            // the distance between test sections is advanced artificially.
+            ride.showRoute()
+            ride.start()
+            for target in [5000.0,10000.0] {
+                // The cut between sections isn't a real GPS jump.
+                ride.lastFix = nil
+                ride.workout.gap()
+                ride.workout.distance = target - 6
+                ride.workout.progress = target - 6
+                ride.workout.moving = (target-6)/5
+                ride.workout.started = Date().addingTimeInterval(-ride.workout.moving)
+                for metres in [target-6,target+4] {
+                    let point = ride.track.at(metres)
+                    ride.receive(CLLocation(coordinate:point.cl,altitude:4,horizontalAccuracy:3,
+                                          verticalAccuracy:3,course:ride.track.bearing(metres),
+                                          speed:5,timestamp:Date()))
+                    await sleep(metres < target ? 2.3 : 4.0)
+                    if Task.isCancelled { return }
+                }
+            }
+            return
+        }
         if sections == "recapFilm" || sections == "recapTest" {
             await recap(ride,context)
             return

@@ -235,6 +235,7 @@ struct Dashboard: View {
             HStack {
                 DataPoint(value:String(format:"%.1f",ride.currentSpeed),name:t("km/h","км/год"))
                 DataPoint(value:String(format:"%.1f",ride.ridden/1000),name:t("km ridden","км пройдено"))
+                    .modifier(MilestoneCelebration(ending:ending))
                 DataPoint(value:String(format:"%.1f",ride.remaining/1000),name:t("km left","км лишилося"))
             }
             if !ride.previewing && !ride.offRoute && !ride.restoredWalking, let next = ride.nextArrival {

@@ -21,6 +21,8 @@ struct Workout: Codable, Sendable, Equatable {
     var parkingAccuracy: Double?
     var walks: WalkLog?
     var breakLog: BreakLog?
+    // Also survives a brief rollback if Resume ride is undone.
+    var lastMilestoneKM: Int?
     var canSave: Bool { distance > 1 || (walks?.total ?? 0) > 1 }
     var referenceAltitude: Double?
     var previous: Sample?
@@ -275,6 +277,7 @@ private final class DraftWriter: Sendable {
             // Keep valid fixes from the brief accidental bike segment as
             // walking points. Restore the original cycling totals and pin.
             var restored = prior
+            restored.lastMilestoneKM = workout.lastMilestoneKM
             for fix in offer.fixes {
                 let point = Geo(fix.coordinate.latitude, fix.coordinate.longitude)
                 _ = restored.walks?.record(point,at:fix.timestamp,accuracy:fix.horizontalAccuracy,speed:fix.speed)
@@ -343,6 +346,8 @@ private final class DraftWriter: Sendable {
     var autoStopped = false
     var playing = true
     var previewMeters = 0.0
+    // Transient signal only. A restored workout never replays a celebration.
+    private(set) var milestoneKM: Int?
     var follow = false
     var northUp = false
     var showTabs = true
@@ -648,6 +653,7 @@ private final class DraftWriter: Sendable {
         gps.stopUpdatingLocation()
         isLocating = false
         previewMeters = 0
+        milestoneKM = nil
         mode = .preview
         walkMap = false
         walkStopID = nil
@@ -659,7 +665,12 @@ private final class DraftWriter: Sendable {
     }
     func advance(_ secs: Double) {
         if previewing && playing && !walkMap {
+            let before = previewMeters
             previewMeters = min(track.length,previewMeters+secs*90)
+            // Only playback, never directly dragging the preview slider.
+            if let km = RideMilestone.crossing(from:before,to:previewMeters,after:milestoneKM) {
+                milestoneKM = km
+            }
             if remaining < 1 { playing = false }
         }
     }
@@ -670,6 +681,7 @@ private final class DraftWriter: Sendable {
     func start() {
         guard mode == .idle else { return }
         finishedRide = nil
+        milestoneKM = nil
         navigator.reset()
         previewClockID = nil
         let pin = workout.parking
@@ -914,6 +926,7 @@ private final class DraftWriter: Sendable {
             if save { tab = 3 }
         }
         mode = .idle
+        milestoneKM = nil
         nearbyDestination = nil
         undoOffer = nil
         strategy.clear()
@@ -1065,10 +1078,22 @@ private final class DraftWriter: Sendable {
             if wasStopped != autoStopped || Date().timeIntervalSince(lastSaved) >= 30 { persistInBackground() }
             return
         }
+        let before = workout.distance
         workout.record(point, at: date, accuracy: accuracy, speed: fix.speed,
                        elevation: (0...6).contains(fix.verticalAccuracy) ? fix.altitude : nil)
+        let milestone = RideMilestone.crossing(from:before,to:workout.distance,after:workout.lastMilestoneKM)
+        if let milestone {
+            workout.lastMilestoneKM = milestone
+            // Delayed fixes count towards the trip, but old celebrations should
+            // not queue up when the rider unlocks the phone.
+            if tab == 0, panel == nil, now.timeIntervalSince(date) < 10 {
+                milestoneKM = milestone
+            }
+        }
         let arrived = updateProgress(point, date: date)
-        if arrived || Date().timeIntervalSince(lastSaved) >= Self.backupInterval { persistInBackground() }
+        if milestone != nil || arrived || Date().timeIntervalSince(lastSaved) >= Self.backupInterval {
+            persistInBackground()
+        }
     }
 
     private func updateProgress(_ point: Geo, date: Date) -> Bool {
