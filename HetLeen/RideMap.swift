@@ -186,9 +186,9 @@ struct RideMap: View {
                                 .shadow(color:.black.opacity(0.12),radius:6,y:2)
                         }.buttonStyle(.plain).accessibilityLabel(t("Explore nearby","Що поруч"))
                             .accessibilityIdentifier("nearby")
-                    } else if ride.active && !ride.previewing && !ride.showingSavedWalkAction {
+                    } else if ride.active && !ride.previewing && !ride.restoredWalking && !ride.showingSavedWalkAction {
                         Button { ride.parkAndExplore() } label: {
-                            Label(ride.restoredWalking ? t("Continue walk","Далі пішки") : t("Park & Explore","Зупинка й прогулянка"),systemImage:"figure.walk")
+                            Label(t("Park & Explore","Зупинка й прогулянка"),systemImage:"figure.walk")
                                 .labelStyle(TightLabel())
                                 .font(.system(.subheadline,design:.rounded,weight:.bold))
                                 .lineLimit(1).minimumScaleFactor(0.75)

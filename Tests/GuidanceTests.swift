@@ -52,6 +52,20 @@ final class GuidanceTests: XCTestCase {
         ride.deviation = 10
         ride.navigator.update(ride)
         XCTAssertNil(ride.navigator.rejoin)
+
+        // A late result must never put the detour back on a paused map.
+        ride.deviation = 128
+        ride.navigator.update(ride)
+        XCTAssertTrue(ride.navigator.calculating)
+        ride.navigator.dismissed.insert(7)
+        ride.pause()
+        XCTAssertFalse(ride.navigator.calculating)
+        XCTAssertFalse(ride.navigator.attempted)
+        XCTAssertTrue(ride.navigator.dismissed.contains(7))
+        try await Task.sleep(for:.milliseconds(200))
+        XCTAssertNil(ride.navigator.rejoin)
+        XCTAssertNil(ride.turnCue)
+        XCTAssertNil(ride.upcomingDiscovery)
     }
 
     @MainActor func testPhotoSkipNeverMarksVisit() {

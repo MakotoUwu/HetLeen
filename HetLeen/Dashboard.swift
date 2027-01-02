@@ -167,6 +167,7 @@ struct Dashboard: View {
                 }
                 if ride.mode == .walking {
                     Button { ride.pause() } label: { Disk(symbol:"pause.fill",label:t("Pause","Пауза")) }
+                        .accessibilityIdentifier("pauseWalk")
                 }
             }
             if ride.mode == .walking {
@@ -258,7 +259,7 @@ struct Dashboard: View {
             if ride.restoredWalking {
                 Button { ride.panel = .parking } label: {
                     Label(t("Check bike location or resume cycling","Перевірити парковку або продовжити поїздку"),systemImage:"bicycle")
-                }.font(.subheadline.bold())
+                }.font(.subheadline.bold()).accessibilityIdentifier("checkParking")
             }
             HStack(spacing:12) {
                 tabsButton
@@ -321,10 +322,13 @@ struct Guidance: View {
     @Environment(Ride.self) var ride
     var body: some View {
         let s = ride.next
-        let arrived = ride.remaining <= 25
-        let atPark = ride.includesParkWalk && abs(ride.progress-Track.loop.stops[12].meters) < 50
-        let walk = ride.stale ? nil : ride.nearestPlannedWalk(within:60)
-        let near = walk ?? ride.track.stops.first { ($0.highlight || ride.trip != nil && $0.id > 0) && abs($0.meters-ride.progress) < 60 }
+        let arrived = ride.remaining == 0
+        let walk = ride.walkAhead.flatMap { $0.atStop ? $0.walk.stop : nil }
+        let near = walk ?? (ride.guidingOnRoute ? ride.track.stops.first {
+            ($0.highlight || ride.trip != nil && $0.id > 0) && abs($0.meters-ride.progress) < 60 &&
+            !ride.navigator.dismissed.contains($0.id) && ride.workout.startedWalks?.contains($0.id) != true &&
+            ride.track.sameLeg(ride.progress,$0.meters)
+        } : nil)
         let off = ride.offRoute
         let access = ride.trip == nil && ride.accessDistance != nil && !ride.previewing
         let turn = near == nil && !arrived ? ride.turnCue : nil
@@ -333,7 +337,7 @@ struct Guidance: View {
         let title: String = if !ride.insideArea { t("Outside map","Поза картою") }
             else if off { t("Off route","Поза маршрутом") }
             else if access { "Spoorwegpad" }
-            else if walk != nil || atPark { t("Park & walk","Час прогулянки") }
+            else if walk != nil { t("Park & walk","Час прогулянки") }
             else if arrived { t("Route complete","Фініш") }
             else if let turn { turn.title }
             else if let near { near.title }

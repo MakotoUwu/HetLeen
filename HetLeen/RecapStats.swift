@@ -14,7 +14,9 @@ struct RecapStats: View {
     var body: some View {
         VStack(alignment:.leading,spacing:16) {
             HStack(spacing:10) {
-                metric(t("Cycled","Велосипедом"),"bicycle",distanceText(saved.distance),.accent)
+                if !saved.walkingOnly {
+                    metric(t("Cycled","Велосипедом"),"bicycle",distanceText(saved.distance),.accent)
+                }
                 if let distance = saved.walkingDistance, distance > 0 {
                     metric(t("Walked","Пішки"),"figure.walk",distanceText(distance),.violet)
                 } else {
@@ -41,7 +43,7 @@ struct RecapStats: View {
                         Rectangle().fill(Color.secondary.opacity(0.22))
                     }.clipShape(Capsule())
                 }.frame(height:10).accessibilityHidden(true)
-                segment(t("Cycling","Їзда"),saved.moving,.accent)
+                if !saved.walkingOnly { segment(t("Cycling","Їзда"),saved.moving,.accent) }
                 if timeOnFoot > 0 { segment(t("Walking","Ходьба"),timeOnFoot,.violet) }
                 if timeAtRest > 0 { segment(t("At stops","На зупинках"),timeAtRest,.orange) }
                 if remaining >= 1 { segment(t("Other time","Інший час"),remaining,.secondary.opacity(0.42)) }
@@ -57,12 +59,14 @@ struct RecapStats: View {
                 }
             }.padding(16).background(Color(uiColor:.secondarySystemGroupedBackground),in:RoundedRectangle(cornerRadius:21))
             HStack(spacing:10) {
-                if (saved.walkingDistance ?? 0) > 0 {
+                if !saved.walkingOnly && (saved.walkingDistance ?? 0) > 0 {
                     Label(average,systemImage:"speedometer")
                         .accessibilityLabel(t("Cycling average ","Середня швидкість ")+average)
                 }
-                Label(distanceText(saved.gain),systemImage:"mountain.2")
-                    .accessibilityLabel(t("Ascent ","Підйом ")+distanceText(saved.gain))
+                if !saved.walkingOnly {
+                    Label(distanceText(saved.gain),systemImage:"mountain.2")
+                        .accessibilityLabel(t("Ascent ","Підйом ")+distanceText(saved.gain))
+                }
                 Spacer(minLength:0)
                 Text("\(saved.date,style:.time) – \(saved.end,style:.time)")
             }.font(.footnote.weight(.medium)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.73)

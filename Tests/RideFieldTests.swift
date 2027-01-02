@@ -17,6 +17,97 @@ final class RideFieldTests: XCTestCase {
         ride.now = date
     }
 
+    @MainActor func testFindingBikesOnlyMovesTheMapDuringRideAndRecovery() throws {
+        let file = newDraft()
+        var ride = Ride(testFile:file)
+        ride.start()
+        let pin = ride.track.at(180)
+        send(ride,point:pin,seconds:1,speed:5)
+        ride.setParking(pin)
+        let before = ride.workout
+        ride.findBike()
+        XCTAssertEqual(ride.mode,.live)
+        XCTAssertEqual(ride.focusPoint,pin)
+        XCTAssertEqual(ride.workout,before)
+        ride.parkAndExplore()
+        ride.pause()
+        ride = Ride(testFile:file)
+        XCTAssertTrue(ride.restoredWalking)
+        let snapshot = ride.workout
+        ride.panel = .parking
+        ride.findBike()
+        XCTAssertEqual(ride.mode,.paused)
+        XCTAssertTrue(ride.restoredWalking)
+        XCTAssertFalse(ride.walkMap)
+        XCTAssertEqual(ride.workout,snapshot)
+        XCTAssertEqual(ride.focusPoint,pin)
+        XCTAssertNil(ride.panel)
+        ride.resume()
+        XCTAssertEqual(ride.mode,.walking)
+        XCTAssertEqual(ride.bike,pin)
+        ride.pause()
+    }
+
+    @MainActor func testProjectionBeyondFinishDoesNotFreezeRealArrival() throws {
+        let route = try Track(points:[Geo(51,3),Geo(51.01,3)])
+        let ride = Ride(testFile:newDraft())
+        ride.selectTrip(try Trip(title:"Straight",track:route))
+        ride.start()
+        defer { ride.pause() }
+        send(ride,point:route.at(route.length-80),seconds:1,speed:5)
+        send(ride,point:Geo(51.01041,3),seconds:26,speed:5)
+        XCTAssertGreaterThan(ride.remaining,0)
+        XCTAssertNil(ride.workout.arrived[1])
+        send(ride,point:route.at(route.length-50),seconds:46,speed:5)
+        XCTAssertEqual(ride.remaining,50,accuracy:0.1)
+        send(ride,point:route.points.last!,seconds:56,speed:5)
+        XCTAssertEqual(ride.remaining,0)
+        XCTAssertNotNil(ride.workout.arrived[1])
+        send(ride,point:route.at(route.length-70),seconds:74,speed:5)
+        XCTAssertEqual(ride.remaining,0)
+    }
+
+    @MainActor func testGapDoesNotAnnounceAnotherSegmentsWalkOrPhoto() throws {
+        let track = try Track(segments:[[Geo(51,3),Geo(51.01,3)],[Geo(51.1,3),Geo(51.11,3)]])
+        let gap = track.chain[track.segmentStarts[1]]
+        let trip = try Trip(title:"Two legs",track:track,stops:[
+            TripStop(title:"Park",meters:gap+50,freeWalk:true)
+        ])
+        let ride = Ride(testFile:newDraft())
+        let original = UserDefaults.standard.object(forKey:"discover")
+        defer { UserDefaults.standard.set(original,forKey:"discover"); ride.pause() }
+        ride.navigator.discover = true
+        ride.selectTrip(trip)
+        ride.start()
+        send(ride,point:track.at(gap-60),seconds:1,speed:4)
+        XCTAssertNil(ride.upcomingDiscovery)
+        send(ride,point:track.segments[0].last!,seconds:16,speed:4)
+        XCTAssertLessThan(ride.progress,gap)
+        XCTAssertNil(ride.nearestPlannedWalk(within:240))
+        XCTAssertNil(ride.walkAhead)
+        XCTAssertNil(ride.upcomingDiscovery)
+        send(ride,point:track.segments[1][0],seconds:45,speed:4)
+        XCTAssertEqual(ride.walkAhead?.walk.stop.id,1)
+        XCTAssertEqual(ride.upcomingDiscovery?.id,1)
+    }
+
+    @MainActor func testRejectedLocationJumpDisablesBikeReturnUntilNextGoodFix() {
+        let ride = Ride(testFile:newDraft())
+        ride.start()
+        defer { ride.pause() }
+        let here = ride.track.at(250)
+        send(ride,point:here,seconds:1,speed:0)
+        ride.parkAndExplore()
+        XCTAssertTrue(ride.nearBike)
+        send(ride,point:ride.track.at(550),seconds:2,speed:1)
+        XCTAssertEqual(ride.position,here)
+        XCTAssertFalse(ride.nearBike)
+        XCTAssertFalse(ride.canSaveBike)
+        send(ride,point:here,seconds:3,speed:0)
+        XCTAssertTrue(ride.nearBike)
+        XCTAssertTrue(ride.canSaveBike)
+    }
+
     @MainActor func testDelayedBatchKeepsThisLegButRejectsCachedFixesFromAPause() throws {
         let ride = Ride(testFile:newDraft())
         ride.start()

@@ -87,6 +87,54 @@ final class MemoryReplayTests: XCTestCase {
         XCTAssertEqual(replay.frame(1).walkMeters,0)
     }
 
+    @MainActor func testWalkBeforeCyclingHasAReplayAndAnExportableTrack() throws {
+        let start = Date(timeIntervalSince1970:1_700_000_000)
+        let park = Geo(51,3), pond = Geo(51.0001,3)
+        var workout = Workout()
+        workout.started = start
+        workout.record(park,at:start,accuracy:3,speed:0,elevation:nil)
+        var walk = WalkLog()
+        walk.begin(at:park,time:start)
+        XCTAssertTrue(walk.record(pond,at:start.addingTimeInterval(10),accuracy:3,speed:1))
+        workout.walks = walk
+        XCTAssertTrue(workout.canSave)
+        let saved = SavedRide(workout,end:start.addingTimeInterval(12))
+        XCTAssertTrue(saved.walkingOnly)
+        XCTAssertThrowsError(try GPX.read(saved.recording))
+        let path = try XCTUnwrap(saved.walkGPX)
+        XCTAssertEqual(try GPX.readWalking(path).points,[park,pond])
+        let replay = try MemoryReplay(ride:saved.recording,walking:path)
+        XCTAssertNil(replay.bike)
+        XCTAssertEqual(replay.origin,park)
+        XCTAssertTrue(replay.stops.isEmpty)
+        XCTAssertEqual(replay.frame(0).point,park)
+        XCTAssertTrue(replay.frame(0.5).walking)
+        XCTAssertEqual(replay.frame(0.5).walkMeters,walk.total/2,accuracy:0.01)
+        XCTAssertEqual(replay.frame(1).bikeMeters,0)
+        XCTAssertEqual(replay.frame(1).point,pond)
+    }
+
+    func testLandmarkAtEndOfCyclingLegSeeksBeforeTheWalk() throws {
+        let loop = Track.loop
+        let park = loop.stops[12].point
+        let next = loop.stops[3].point
+        func fix(_ point:Geo, _ second:Int, gap:Bool = false) -> Sample {
+            Sample(point:point,time:Date(timeIntervalSince1970:Double(second)),elevation:nil,newSegment:gap)
+        }
+        let bike = Workout.gpx([fix(loop.stops[11].point,1),fix(park,100),
+                                fix(next,500,gap:true),fix(loop.stops[4].point,600)],title:"Ride")
+        let walk = Workout.gpx([fix(park,101),fix(Geo(park.lat+0.001,park.lon),300)],title:"Walk",walking:true)
+        let replay = try MemoryReplay(ride:bike,walking:walk)
+        let before = try XCTUnwrap(replay.stops.first { $0.id == 12 })
+        let after = try XCTUnwrap(replay.stops.first { $0.id == 3 })
+        let arrival = replay.frame(replay.fraction(at:before))
+        XCTAssertLessThan(arrival.point.meters(to:park),0.01)
+        XCTAssertEqual(arrival.walkMeters,0)
+        let departure = replay.frame(replay.fraction(at:after))
+        XCTAssertLessThan(departure.point.meters(to:next),0.01)
+        XCTAssertGreaterThan(departure.walkMeters,100)
+    }
+
     func testOlderRecordingsAndInvalidWalkStillReplay() throws {
         let loop = Track.loop
         let recording = loop.gpx(title:"Het Leen")

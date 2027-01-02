@@ -71,7 +71,7 @@ private struct MemoryDrawing {
 
     init(_ replay: MemoryReplay) {
         self.replay = replay
-        let ref = replay.bike.points[0], factor = cos(ref.lat * .pi / 180) * 111195
+        let ref = replay.origin, factor = cos(ref.lat * .pi / 180) * 111195
         origin = ref
         east = factor
         func outline(_ track: Track?) -> Path {
@@ -140,7 +140,7 @@ private struct MemoryRoute: View {
                 let p = drawing.point(geo).applying(matrix)
                 ctx.fill(Path(ellipseIn:CGRect(x:p.x-radius,y:p.y-radius,width:radius*2,height:radius*2)), with:.color(ink))
             }
-            line(drawing.bike, meters:frame.bikeMeters, total:drawing.replay.bike.length, ink:Ink.bike)
+            line(drawing.bike, meters:frame.bikeMeters, total:drawing.replay.bike?.length ?? 0, ink:Ink.bike)
             line(drawing.walk, meters:frame.walkMeters, total:drawing.replay.walk?.length ?? 0, ink:Ink.walk)
             for stop in drawing.replay.stops where stop.meters <= frame.bikeMeters {
                 dot(stop.point,4.4,Ink.forest)
@@ -260,7 +260,7 @@ struct MemoryView: View {
                             }
                             .onDisappear { clock.seek(clock.fraction(.now)) }
                         } else if failed {
-                            ContentUnavailableView(t("No cycling trace","Немає велотреку"),
+                            ContentUnavailableView(t("No recorded path","Немає записаного шляху"),
                                 systemImage:"point.topleft.down.to.point.bottomright.curvepath",
                                 description:Text(t("Your saved statistics and journal are below.", "Статистика та щоденник доступні нижче.")))
                         } else {
@@ -273,6 +273,10 @@ struct MemoryView: View {
                                 scroll(proxy,to:"top",anchor:.top)
                             }.id("journal")
                         } else { metrics }
+                        if let drawing, source.bikeMeters > 1 && drawing.replay.bike == nil {
+                            Text(t("Cycling trace unavailable.", "Велотрек недоступний."))
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
                         if let drawing, source.walk != nil && drawing.replay.walk == nil {
                             Text(t("Walking trace unavailable.", "Трек прогулянки недоступний."))
                                 .font(.footnote).foregroundStyle(.secondary)
@@ -410,11 +414,15 @@ private struct MemoryPrint: View {
             MemoryRoute(drawing:drawing,frame:drawing.replay.frame(1))
             Rectangle().fill(.white.opacity(0.25)).frame(height:1)
             HStack(spacing:12) {
-                metric(t("Cycling","Велосипедом"), "bicycle", km(source.bikeMeters), Ink.bike)
+                if drawing.replay.bike != nil {
+                    metric(t("Cycling","Велосипедом"), "bicycle", km(source.bikeMeters), Ink.bike)
+                }
                 if let meters = source.walkMeters, meters > 0 {
                     metric(t("Walking","Пішки"),"figure.walk",distanceText(meters), Ink.walk)
                 }
-                metric(t("Ascent","Підйом"), "mountain.2", distanceText(source.gain), Ink.gold)
+                if drawing.replay.bike != nil {
+                    metric(t("Ascent","Підйом"), "mountain.2", distanceText(source.gain), Ink.gold)
+                }
             }.padding(.top,17)
         }
         .foregroundStyle(.white).padding(24)

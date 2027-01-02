@@ -54,17 +54,30 @@ struct MemoryReplay: Sendable {
         var walkBefore: Double
     }
 
-    let bike: Track
+    let bike: Track?
+    let origin: Geo
     let walk: Track?
     let stops: [Checkpoint]
     private let legs: [Leg]
-    var length: Double { bike.length + (walk?.length ?? 0) }
+    var length: Double { (bike?.length ?? 0) + (walk?.length ?? 0) }
 
     init(ride: Data, walking: Data?) throws {
-        let bike = try GPX.read(ride)
         let walk = walking.flatMap { try? GPX.readWalking($0) }
-        self.bike = bike
         self.walk = walk
+        // Parking before the first cycling segment is valid. Replay the
+        // walking GPX in its own colour, without fabricating a bike trace.
+        let bike: Track
+        do { bike = try GPX.read(ride) }
+        catch {
+            guard let walk else { throw error }
+            self.bike = nil
+            origin = walk.points[0]
+            stops = []
+            legs = [Leg(walking:true,start:0,bikeBefore:0,walkBefore:0)]
+            return
+        }
+        self.bike = bike
+        origin = bike.points[0]
 
         // A recorded fix near a landmark is evidence of passing it. Never
         // interpolate a visit over a gap or claim every planned stop was reached.
@@ -74,6 +87,14 @@ struct MemoryReplay: Sendable {
             }
             var reached = stop
             reached.meters = bike.chain[i]
+            // Across a recording gap, both endpoints have the same distance.
+            // Seek just inside the recorded segment so a tap on the last fix
+            // before parking does not jump to the resumed ride after the walk.
+            if i > 0, i + 1 < bike.points.count, bike.isGap(before:i+1) {
+                reached.meters -= min(0.001,(bike.chain[i] - bike.chain[i-1]) / 2)
+            } else if i + 1 < bike.points.count, bike.isGap(before:i) {
+                reached.meters += min(0.001,(bike.chain[i+1] - bike.chain[i]) / 2)
+            }
             return reached
         }.sorted { $0.meters < $1.meters }
 
@@ -113,9 +134,9 @@ struct MemoryReplay: Sendable {
         }
         let leg = legs[low]
         let delta = meter - leg.start
-        let b = min(bike.length, leg.bikeBefore + (leg.walking ? 0 : delta))
+        let b = min(bike?.length ?? 0, leg.bikeBefore + (leg.walking ? 0 : delta))
         let w = min(walk?.length ?? 0, leg.walkBefore + (leg.walking ? delta : 0))
-        let point = leg.walking ? (walk?.at(w) ?? bike.at(b)) : bike.at(b)
+        let point = (leg.walking ? walk?.at(w) : bike?.at(b)) ?? origin
         return Frame(point:point, bikeMeters:b, walkMeters:w, walking:leg.walking)
     }
 

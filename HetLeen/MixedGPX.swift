@@ -26,16 +26,25 @@ extension Trip {
             let parts = try GPX.readTrip(data)
             var trip = try Trip(title:title, track:parts.ride)
             for path in parts.walks {
-                let walk = try Track(segments:path.segments)
                 let draft: TripStop
+                // Opposite sides of a GPS gap can be only one floating-point
+                // step apart. Match the exact pass before allowing rounding.
                 if let anchor = path.anchor,
-                   let saved = trip.stops.first(where:{ abs($0.meters - anchor) < 0.01 }),
-                   trip.track.at(saved.meters).meters(to:walk.points[0]) <= 150 {
-                    // An explicit stop selected in the editor takes precedence
-                    // over the nearest pass on an out-and-back or closed loop.
-                    draft = try attaching(walk, to:saved)
+                   var saved = trip.stops.min(by:{ abs($0.meters-anchor) < abs($1.meters-anchor) }),
+                   abs(saved.meters-anchor) < 0.01,
+                   let start = path.segments.first?.first,
+                   trip.track.at(saved.meters).meters(to:start) <= 150 {
+                    // A brief stop can record just a parking fix. Keep that
+                    // stop without inventing a trail or losing the day's walks.
+                    if path.segments.allSatisfy({ $0.count == 1 }) {
+                        guard !saved.isWalk else { throw MixedGPXIssue.occupied }
+                        saved.freeWalk = true
+                        draft = saved
+                    } else {
+                        draft = try attaching(Track(segments:path.segments), to:saved)
+                    }
                 } else {
-                    draft = try trip.proposedWalk(walk, name:path.name)
+                    draft = try trip.proposedWalk(Track(segments:path.segments), name:path.name)
                 }
                 try trip.update(draft)
             }

@@ -77,10 +77,7 @@ extension Ride {
                 if workout.startedWalks?.contains(stop.id) == true { continue }
                 if visited.contains(stop.id) && (workout.arrived[stop.id] == nil || delta > 35) { continue }
             }
-            let start = min(distance,stop.meters), end = max(distance,stop.meters)
-            guard !route.segmentStarts.dropFirst().contains(where:{
-                route.chain[$0] > start && route.chain[$0] <= end
-            }) else { continue }
+            guard route.sameLeg(distance,stop.meters) else { continue }
             let atStop = abs(delta) <= 35 && here.meters(to:stop.point) <= 35
             guard delta > 0 || atStop else { continue }
             return WalkApproach(walk:walk,meters:max(0,delta),atStop:atStop)

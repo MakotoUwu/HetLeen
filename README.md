@@ -2,7 +2,7 @@
 
 # Het Leen
 
-**[Download the iPhone app · v1.6.7](https://github.com/MakotoUwu/HetLeen/releases/download/v1.6.7/HetLeen-1.6.7-unsigned.ipa)** &nbsp; · &nbsp; [Install with Sideloadly](docs/releases/1.6.7.md) &nbsp; · &nbsp; [Release and checksum](https://github.com/MakotoUwu/HetLeen/releases/tag/v1.6.7)
+**[Download the iPhone app · v1.6.8](https://github.com/MakotoUwu/HetLeen/releases/download/v1.6.8/HetLeen-1.6.8-unsigned.ipa)** &nbsp; · &nbsp; [Install with Sideloadly](docs/releases/1.6.8.md) &nbsp; · &nbsp; [Release and checksum](https://github.com/MakotoUwu/HetLeen/releases/tag/v1.6.8)
 
 Requires iOS 18 or later. Sign the unsigned IPA with your Apple Account on a Mac or Windows PC. A free account needs a refresh every seven days. You can skip Xcode when using [Sideloadly](https://sideloadly.io/faq).
 
@@ -42,7 +42,7 @@ On the walk at junction 57, tap **Nearby** to see the way back to the bike and p
 
 Photo stops take up less screen space while moving. **Undo** gives you ten seconds to bring back a skipped stop or return to a walk after tapping **Resume ride** by mistake. A weak GPS fix near the bike prompts you to check the pin. You decide when to resume cycling.
 
-For a recording with a walk, open **Rides → Export GPX** or **Use as route**. Choose **Ride & walks** to keep the legs in separate tracks, or **Cycling only**. An exported recording includes precise locations and timestamps. Review it before sharing.
+If you recorded only a walk, choose **Rides → Export walk · GPX**. For a recording with both cycling and walking, open **Rides → Export GPX** or **Use as route**. Choose **Ride & walks** to keep the legs in separate tracks, or **Cycling only**. An exported recording includes precise locations and timestamps. Review it before sharing.
 
 ## A ride with friends
 

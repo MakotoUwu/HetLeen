@@ -178,7 +178,10 @@ struct Track: Codable, Sendable {
         var xml = ""
         for stop in stops {
             xml += "<wpt lat=\"\(stop.point.lat)\" lon=\"\(stop.point.lon)\"><name>\(GPX.escape(stop.customTitle ?? String(stop.number)))</name>"
-            if includeDistances { xml += GPX.distanceExtension(stop.meters) }
+            // Preserve a named stop on the correct pass of an out-and-back,
+            // including numeric names between vertices. Bare junction numbers
+            // on the official track still use their original waypoint format.
+            if includeDistances || stop.customTitle != nil { xml += GPX.distanceExtension(stop.meters) }
             xml += "</wpt>"
         }
         return xml
@@ -285,8 +288,16 @@ struct Track: Codable, Sendable {
         }
         return best
     }
+    // At a GPX gap the cumulative distance is shared by both endpoints.
+    // Use the same interval choice as at() and anchoredDistance().
+    func sameLeg(_ a:Double, _ b:Double) -> Bool {
+        segmentStarts.count == 1 || lineIndex(at:segment(a)) == lineIndex(at:segment(b))
+    }
+
     func nearby(_ point: Geo, progress: Double) -> Checkpoint? {
-        stops.lazy.filter { abs($0.meters-progress) < 55 && point.meters(to: $0.point) < 35 }
+        stops.lazy.filter {
+            abs($0.meters-progress) < 55 && sameLeg(progress,$0.meters) && point.meters(to:$0.point) < 35
+        }
             .min { abs($0.meters-progress) < abs($1.meters-progress) }
     }
     func next(_ progress: Double) -> Checkpoint {
@@ -342,7 +353,8 @@ final class GPX: NSObject, XMLParserDelegate {
         }
     }
 
-    private var paths = [Path](), current = Path(), route = Path()
+    private var paths = [Path](), routes = [Path]()
+    private var current = Path(), route = Path()
     private var wpts = [(Int,Geo)](), labels = [(String,Geo,Double?)]()
     private var pointCount = 0, segmentCount = 0
     private var waypoint: Geo?, name = "", waypointMeters: Double?
@@ -382,7 +394,22 @@ final class GPX: NSObject, XMLParserDelegate {
         parser.shouldProcessNamespaces = true
         guard parser.parse(), !handler.invalid else { throw Problem.badTrack }
         if !handler.current.segments.isEmpty { handler.paths.append(handler.current) }
-        if handler.paths.isEmpty, !handler.route.segments.isEmpty { handler.paths = [handler.route] }
+        if !handler.route.segments.isEmpty { handler.routes.append(handler.route) }
+        if handler.paths.isEmpty {
+            // Multiple cycling routes may be alternatives. Do not concatenate
+            // them into a single ride.
+            guard handler.routes.filter({ $0.activity != .walk }).count <= 1 else { throw Problem.badTrack }
+            handler.paths = handler.routes
+        } else {
+            // Some exports include a simplified route alongside its detailed
+            // track. Prefer the track, but retain a separately typed activity.
+            let tracked = Set(handler.paths.map(\.activity))
+            let extra = handler.routes.filter {
+                !$0.type.isEmpty && $0.activity != .unknown && !tracked.contains($0.activity)
+            }
+            guard extra.filter({ $0.activity == .ride }).count <= 1 else { throw Problem.badTrack }
+            handler.paths.append(contentsOf:extra)
+        }
         guard !handler.paths.isEmpty else { throw Problem.badTrack }
         return handler
     }
@@ -399,7 +426,7 @@ final class GPX: NSObject, XMLParserDelegate {
             let last = index == labels.count - 1 && index > 0 && point == track.points.last
             let meters: Double
             if let hint, hint <= track.length + 0.01, track.at(hint).meters(to:point) < 1 {
-                meters = abs(hint - track.length) < 0.01 ? track.length : hint
+                meters = point == track.points.last && abs(hint - track.length) < 0.01 ? track.length : min(track.length,hint)
             } else {
                 let match = track.match(point, near:last ? track.length : nil)
                 guard match.offset <= 20 else { continue }
@@ -431,7 +458,12 @@ final class GPX: NSObject, XMLParserDelegate {
             current.segments.append([])
             segmentCount += 1
         }
-        if e == "rte", !route.segments.isEmpty { invalid = true }
+        if e == "rte" {
+            guard parent == "gpx", segmentCount < 2_000 else {
+                invalid = true; parser.abortParsing(); return
+            }
+            segmentCount += 1
+        }
         guard ["wpt","trkpt","rtept"].contains(e) else { return }
         pointCount += 1
         guard let lat = Double(a["lat"] ?? ""), let lon = Double(a["lon"] ?? ""),
@@ -461,11 +493,15 @@ final class GPX: NSObject, XMLParserDelegate {
             if e == "meters", let meters = Double(value), meters.isFinite, meters >= 0 {
                 if stack.dropLast().last == "wpt" { waypointMeters = meters }
                 else if stack.dropLast().last == "trk" { current.anchor = meters }
+                else if stack.dropLast().last == "rte" { route.anchor = meters }
             } else if stack.last == "wpt" { name = value }
             else if stack.last == "trk" {
                 if e == "name" { current.name = String(value.prefix(100)) }
                 if e == "type" { current.type = value }
-            } else if stack.last == "rte", e == "type" { route.type = value }
+            } else if stack.last == "rte" {
+                if e == "name" { route.name = String(value.prefix(100)) }
+                if e == "type" { route.type = value }
+            }
             reading = nil
         }
         if e == "wpt" {
@@ -474,6 +510,10 @@ final class GPX: NSObject, XMLParserDelegate {
                 else if labels.count < 100 { labels.append((String(name.prefix(100)), waypoint, waypointMeters)) }
             }
             waypoint = nil
+        }
+        if e == "rte" {
+            if !route.segments.isEmpty { routes.append(route) }
+            route = Path()
         }
         if e == "trk" {
             current.segments.removeAll { $0.isEmpty }

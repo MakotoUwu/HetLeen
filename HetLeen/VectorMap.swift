@@ -323,7 +323,7 @@ struct VectorMap: UIViewRepresentable {
         let changed = geometry || next.reset != old.reset || destinationChanged
         if old.routeRevision != next.routeRevision { anchors = ArrowCache() }
         let timingChanged = old.arrivals.isEmpty != next.arrivals.isEmpty
-        if routeChanged || next.visited != old.visited || next.browsing || timingChanged {
+        if routeChanged || next.visited != old.visited || next.browsing || timingChanged || next.parking != old.parking {
             ridePins.removeAll()
         }
         if old.showSights != next.showSights || geometry { rebuildSights() }
@@ -756,6 +756,32 @@ struct VectorMap: UIViewRepresentable {
         }
     }
 
+    private func parkingPin(_ bike:Geo) {
+        // The parking fix and rider often coincide. Keep the button clear
+        // of the blue dot and tether it to the exact parked coordinate.
+        let shift = CGPoint(x:-45,y:17)
+        pin(bike,t("Parked bikes","Парковка"),"bikePin",.parking,shift,
+            size:42,color:.systemBlue,image:UIImage(systemName:"bicycle"))
+        guard let badge = buttons.last?.1 else { return }
+        let tip = CGPoint(x:badge.bounds.midX-shift.x, y:badge.bounds.midY-shift.y)
+        let stem = UIBezierPath()
+        stem.move(to:CGPoint(x:badge.bounds.maxX-2,y:badge.bounds.midY-7))
+        stem.addLine(to:tip)
+        for (color,width) in [(UIColor.white,CGFloat(5)),(.systemBlue,CGFloat(2.5))] {
+            let line = CAShapeLayer()
+            line.path = stem.cgPath
+            line.lineCap = .round
+            line.lineWidth = width
+            line.strokeColor = color.cgColor
+            badge.layer.addSublayer(line)
+            let anchor = CAShapeLayer()
+            let radius = width + 1
+            anchor.path = UIBezierPath(ovalIn:CGRect(x:tip.x-radius,y:tip.y-radius,width:2*radius,height:2*radius)).cgPath
+            anchor.fillColor = color.cgColor
+            badge.layer.addSublayer(anchor)
+        }
+    }
+
     private func rebuildButtons() {
         for item in arrivalLabels { item.label.removeFromSuperview() }
         arrivalLabels.removeAll(keepingCapacity:true)
@@ -766,7 +792,7 @@ struct VectorMap: UIViewRepresentable {
             if let place = config.destination {
                 pin(place.point,place.title,"nearbyPin",.nearby,size:40,color:.systemBlue,image:UIImage(systemName:place.icon))
             }
-            if let bike = ride.bike { pin(bike,t("Parked bikes","Парковка"),"bikePin",.parking,size:37,color:.systemBlue,image:UIImage(systemName:"bicycle")) }
+            if let bike = config.parking { parkingPin(bike) }
             if ride.trip != nil, let point = ride.walkPoint, let id = ride.walkStopID {
                 pin(point,ride.track.stops[id].title,"walkPin",.tripStop(id),size:36,color:UIColor(Color.violet),image:UIImage(systemName:"figure.walk"))
             }
@@ -777,6 +803,9 @@ struct VectorMap: UIViewRepresentable {
             buttons = ridePins
             for (_,button,_,_) in buttons { insertSubview(button,belowSubview:dot) }
         } else {
+            // Finding a parked bicycle can also be requested from a paused
+            // recording. Keep the marker tappable without entering Walk.
+            if let bike = config.parking { parkingPin(bike) }
             let isBuiltIn = ride.trip == nil
             var indices: [Int]
             if let trip = ride.trip {

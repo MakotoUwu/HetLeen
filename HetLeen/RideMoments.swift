@@ -75,6 +75,10 @@ struct RideSummary: Codable, Equatable, Sendable {
 }
 
 extension SavedRide {
+    // The recorder can save an outing with just a parked GPS anchor and a
+    // walking track. That single bike fix is not an exportable cycling route.
+    var walkingOnly: Bool { distance <= 1 && (walkingDistance ?? 0) > 1 }
+
     var rideSummary: RideSummary? {
         recap.flatMap { try? JSONDecoder().decode(RideSummary.self,from:$0) }
     }

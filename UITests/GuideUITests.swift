@@ -216,6 +216,29 @@ import XCTest
         XCTAssertTrue(card.waitForExistence(timeout:4))
     }
 
+    func testFindBikeWhilePausedLeavesRecordingPaused() {
+        app.launchArguments = ["-AppleLanguages","(en)","-isolatedTrips","-ReviewSections","walkArrival",
+                               "-hapticTurns","NO","-voiceTurns","NO"]
+        app.launch()
+        press("startSavedWalk")
+        press("pauseWalk")
+        XCTAssertTrue(app.buttons["pause"].waitForExistence(timeout:6))
+        XCTAssertTrue(app.buttons["pause"].label.contains("Continue walk"))
+        XCTAssertFalse(app.buttons["quickWalk"].exists)
+        press("checkParking")
+        press("Find bikes")
+        XCTAssertTrue(app.buttons["bikePin"].waitForExistence(timeout:6))
+        XCTAssertTrue(app.buttons["pause"].isHittable)
+        XCTAssertTrue(app.buttons["pause"].label.contains("Continue walk"))
+        XCTAssertFalse(app.buttons["parking"].exists)
+        capture("Bike pin while paused")
+        press("bikePin")
+        XCTAssertTrue(app.buttons["resumeBike"].waitForExistence(timeout:6))
+        press("Find bikes")
+        press("pause")
+        XCTAssertTrue(app.buttons["findBikes"].waitForExistence(timeout:6))
+    }
+
     func testStartingASavedWalkRequiresExplicitAction() {
         app.launchArguments = ["-AppleLanguages","(en)","-isolatedTrips","-ReviewSections","walkArrival",
                                "-hapticTurns","NO","-voiceTurns","NO"]
@@ -224,6 +247,10 @@ import XCTest
         XCTAssertTrue(app.buttons["pause"].isHittable)
         XCTAssertFalse(app.buttons["quickWalk"].exists)
         capture("At walk stop")
+        press("dismissWalk")
+        XCTAssertTrue(app.buttons["startSavedWalk"].waitForNonExistence(timeout:4))
+        XCTAssertFalse(app.buttons["guidance"].label.contains("Park & walk"))
+        press("undoRideAction")
         press("startSavedWalk")
         XCTAssertTrue(app.buttons["parking"].waitForExistence(timeout:6))
         XCTAssertTrue(app.buttons["findBikes"].exists)

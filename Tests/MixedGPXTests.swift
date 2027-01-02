@@ -51,6 +51,54 @@ final class MixedGPXTests: XCTestCase {
         XCTAssertEqual(copy.stops.map(\.meters), Track.loop.stops.map(\.meters))
     }
 
+    func testTypedRouteAndTrackKeepBothActivitiesWithoutDuplicatingTheRide() throws {
+        let rideRoute = """
+            <rte><type>cycling</type><rtept lat="51" lon="3"/><rtept lat="51.01" lon="3"/></rte>
+            """
+        let walkRoute = """
+            <rte><name>Canal walk</name><type>walking</type>
+            <rtept lat="51.005" lon="3"/><rtept lat="51.005" lon="3.003"/>
+            <rtept lat="51.005" lon="3"/></rte>
+            """
+        for body in [rideRoute + walk, walkRoute + ride, rideRoute + walkRoute, rideRoute + walkRoute + ride] {
+            let data = document(body)
+            let trip = try Trip.fromGPX(data,title:"Ride and walk")
+            XCTAssertEqual(trip.track.segments,[[Geo(51,3),Geo(51.01,3)]])
+            XCTAssertEqual(trip.stops[1].walk?.points,[Geo(51.005,3),Geo(51.005,3.003),Geo(51.005,3)])
+            XCTAssertEqual(trip.stops[1].title,body.contains(walkRoute) ? "Canal walk" : "Pond & tower")
+            XCTAssertThrowsError(try GPX.readWalking(data))
+        }
+    }
+
+    func testCyclingOnlyExportRetainsReturnStopsAndNumericLabelsBetweenVertices() throws {
+        let a = Geo(51,3), b = Geo(51.01,3)
+        let track = try Track(points:[a,b,a])
+        let trip = try Trip(title:"Out and back",track:track,stops:[
+            TripStop(title:"57",meters:250),
+            TripStop(title:"Return stop",meters:track.length - 250)
+        ])
+        let copy = try Trip.fromGPX(trip.track.gpx(title:trip.title),title:trip.title)
+        XCTAssertEqual(copy.stops.map(\.title),trip.stops.map(\.title))
+        XCTAssertEqual(copy.stops.map(\.meters),trip.stops.map(\.meters))
+        let guide = try GPX.read(Track.loop.gpx(title:"Guide"))
+        XCTAssertEqual(guide.stops.map(\.number),Track.loop.stops.map(\.number))
+    }
+
+    func testWalkAtSecondBankOfShortGPSGapKeepsItsOwnAnchor() throws {
+        let left = Geo(51.01,3), right = Geo(51.0105,3)
+        let route = try Track(segments:[[Geo(51,3),left],[right,Geo(51.02,3)]])
+        let anchor = route.chain[route.segmentStarts[1]]
+        let foot = try Track(points:[right,Geo(51.0105,3.001)])
+        let trip = try Trip(title:"Two banks",track:route,stops:[
+            TripStop(title:"Picnic",meters:anchor.nextDown),
+            TripStop(title:"Path",meters:anchor,walk:foot)
+        ])
+        let copy = try Trip.fromGPX(trip.mixedGPX(),title:trip.title)
+        XCTAssertNil(copy.stops[1].walk)
+        XCTAssertEqual(copy.stops[2].walk?.points,foot.points)
+        XCTAssertEqual(copy.track.at(copy.stops[2].meters),right)
+    }
+
     func testMixedGPXRequiresRecognizableActivitiesAndChecksWalkStarts() throws {
         let unknown = ride.replacingOccurrences(of:"Cycling", with:"Driving")
         XCTAssertThrowsError(try Trip.fromGPX(document(unknown + walk), title:"Mixed")) {
@@ -192,6 +240,22 @@ extension MixedGPXTests {
         XCTAssertEqual(walks.map(\.segments),[[[b,p],[q,b]],[[c,r,c]]])
         XCTAssertEqual(trip.stops.map { trip.track.at($0.meters) },[a,b,c,d])
         XCTAssertEqual(try GPX.readTrip(bike).walks.count,0)
+    }
+
+    func testBriefParkBeforeLongerWalkStillReopensAsOneTrip() throws {
+        let a = Geo(51,3), b = Geo(51.01,3), c = Geo(51.02,3), d = Geo(51.03,3)
+        let bike = Workout.gpx([fix(a,1),fix(b,40),fix(b,60,gap:true),fix(c,120),
+                                fix(c,240,gap:true),fix(d,300)],title:"Ride")
+        let pond = Geo(51.02,3.001)
+        let walking = Workout.gpx([fix(b,40),fix(c,121,gap:true),fix(pond,160),fix(c,220)],
+                                  title:"Walks",walking:true)
+        let data = try RecordedGPX.mixed(bike:bike,walk:walking,title:"Day")
+        let trip = try Trip.fromGPX(data,title:"Day")
+        XCTAssertEqual(trip.stops.count,4)
+        XCTAssertEqual(trip.stops[1].freeWalk,true)
+        XCTAssertNil(trip.stops[1].walk)
+        XCTAssertEqual(trip.stops[2].walk?.points,[c,pond,c])
+        XCTAssertEqual(trip.track.segments,[[a,b],[b,c],[c,d]])
     }
 
     func testRecordedWalkAttachesToCorrectPassOnClosedLoop() throws {

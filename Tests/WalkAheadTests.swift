@@ -186,6 +186,25 @@ final class WalkAheadTests: XCTestCase {
         checkShowWalk(ride,id:12)
         XCTAssertEqual(ride.walkStopID,12)
         XCTAssertEqual(ride.walkTrack?.segments,guide.segments)
+        ride.resumeCycling()
+        XCTAssertNil(ride.walkAhead)
+        XCTAssertTrue(ride.workout.startedWalks?.contains(12) == true)
+        ride.undoLastAction()
+        XCTAssertEqual(ride.mode,.walking)
+        XCTAssertFalse(ride.workout.startedWalks?.contains(12) == true)
+    }
+
+    @MainActor func testInspectingWalkWithoutWalkingDoesNotConsumeTheStop() throws {
+        let ride = isolatedRide(try plan())
+        ride.start()
+        defer { ride.pause() }
+        sendFix(ride,at:ride.track.at(900),time:Date())
+        ride.parkAndExplore()
+        checkShowWalk(ride,id:2)
+        ride.pause()
+        ride.resume()
+        ride.resumeCycling()
+        XCTAssertEqual(ride.walkAhead?.walk.stop.id,2)
     }
 
     @MainActor func testShowSavedPathWhileRidingOrPausedOnlyChangesMap() throws {
@@ -222,6 +241,8 @@ final class WalkAheadTests: XCTestCase {
         checkShowWalk(ride,id:2)
         XCTAssertEqual(ride.walkStopID,2)
         XCTAssertEqual(ride.walkTrack?.segments,trip.stops[2].walk?.segments)
+        ride.resumeCycling()
+        XCTAssertFalse(ride.workout.startedWalks?.contains(2) == true)
     }
 
     @MainActor func testNoCountdownAcrossAGapInCyclingTrack() throws {

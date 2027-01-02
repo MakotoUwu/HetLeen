@@ -97,15 +97,20 @@ struct TurnCue {
     @ObservationIgnored private var lastTurn: Double?
     @ObservationIgnored private var feedback: Task<Void,Never>?
 
-    func reset() {
+    func suspendGuidance() {
         clearRejoin()
         lookup?.cancel()
         lookup = nil; lastLookup = nil
-        graph = nil; pack = nil; surfaceNote = nil
+        surfaceNote = nil
         lastTurn = nil
-        dismissed.removeAll()
         feedback?.cancel()
         speech?.stopSpeaking(at:.immediate)
+    }
+
+    func reset() {
+        suspendGuidance()
+        graph = nil; pack = nil
+        dismissed.removeAll()
     }
 
     func applyPower(_ gps: CLLocationManager,_ ride: Ride) {
@@ -240,17 +245,21 @@ struct TurnCue {
 }
 
 extension Ride {
+    var guidingOnRoute: Bool {
+        (previewing || (mode == .live && latestFixReliable)) && !walkMap && !stale && !offRoute && accessDistance == nil
+    }
+
     var turnCue: TurnCue? {
-        guard active, insideArea, !offRoute, !walkMap, !stale, accessDistance == nil,
-            next.id != 0, let bend = track.nextBend(after:progress) else { return nil }
+        guard guidingOnRoute, insideArea, next.id != 0, let bend = track.nextBend(after:progress) else { return nil }
         let street = trip == nil ? GuideIndex.local.street(after:progress + bend.meters) : nil
         return TurnCue(distance:bend.meters,right:bend.right,street:street)
     }
     var upcomingDiscovery: Checkpoint? {
-        guard navigator.discover, active, !walkMap, !restoredWalking, !stale, !offRoute, accessDistance == nil else { return nil }
+        guard navigator.discover, guidingOnRoute else { return nil }
         return track.stops.first {
             let delta = $0.meters - progress
-            guard delta > 45, delta <= 400, !navigator.dismissed.contains($0.id), !visited.contains($0.id) else { return false }
+            guard delta > 45, delta <= 400, !navigator.dismissed.contains($0.id), !visited.contains($0.id),
+                  track.sameLeg(progress,$0.meters) else { return false }
             if let trip { return trip.stops[$0.id].photo != nil || trip.stops[$0.id].isWalk || !trip.stops[$0.id].note.isEmpty }
             return $0.highlight
         }

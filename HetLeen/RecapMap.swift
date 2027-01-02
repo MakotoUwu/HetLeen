@@ -82,7 +82,7 @@ struct RecapMap: UIViewRepresentable {
     init(_ config:RecapMap, dark:Bool) {
         state = config
         let replay = config.replay
-        origin = replay.bike.points[0]
+        origin = replay.origin
         var sw = origin, ne = origin
         for track in [replay.bike,replay.walk].compactMap({ $0 }) {
             for p in track.points {
@@ -115,7 +115,7 @@ struct RecapMap: UIViewRepresentable {
         let anchor = MKMapPoint(origin.cl)
         let green = UIColor(Color(hex:dark ? 0x46DBA6 : 0x047A57))
         let purple = UIColor(Color(hex:dark ? 0xCFACFD : 0x8446D9))
-        bike = RecapTrail(replay.bike,origin:anchor,ink:green,dark:dark,in:layer)
+        if let trail = replay.bike { bike = RecapTrail(trail,origin:anchor,ink:green,dark:dark,in:layer) }
         if let trail = replay.walk { walk = RecapTrail(trail,origin:anchor,ink:purple,dark:dark,in:layer) }
         for moment in state.moments {
             let pin = RecapPin(type:.custom)

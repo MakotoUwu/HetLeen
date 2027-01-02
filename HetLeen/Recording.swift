@@ -423,8 +423,9 @@ private final class DraftWriter: Sendable {
         let arrived = workout.arrived
         guard !arrived.isEmpty else { return nil }
         let meters = progress
-        let nearest = track.stops.lazy
-            .filter { abs($0.meters - meters) <= 60 && arrived[$0.id] != nil }
+        let route = track
+        let nearest = route.stops.lazy
+            .filter { abs($0.meters - meters) <= 60 && arrived[$0.id] != nil && route.sameLeg(meters,$0.meters) }
             .min { abs($0.meters - meters) < abs($1.meters - meters) }
         guard let nearest, let date = arrived[nearest.id] else { return nil }
         return (nearest.id, max(0, now.timeIntervalSince(date)))
@@ -747,9 +748,7 @@ private final class DraftWriter: Sendable {
     // resume cycling before new points count as bike distance again.
     func findBike() {
         guard let bike else { panel = .parking; return }
-        if mode == .live || (mode == .paused && restoredWalking) {
-            walk()
-        }
+        routeVisible = true
         panel = nil
         tab = 0
         frame(bike)
@@ -758,7 +757,10 @@ private final class DraftWriter: Sendable {
     func nearestPlannedWalk(within radius: Double) -> Checkpoint? {
         guard let trip else { return nil }
         let distance = progress
-        return trip.track.stops.lazy.filter { trip.stops[$0.id].isWalk && abs($0.meters - distance) <= radius }
+        return trip.track.stops.lazy.filter {
+            trip.stops[$0.id].isWalk && abs($0.meters - distance) <= radius &&
+            (radius.isInfinite || trip.track.sameLeg(distance,$0.meters))
+        }
             .min { abs($0.meters - distance) < abs($1.meters - distance) }
     }
 
@@ -806,6 +808,13 @@ private final class DraftWriter: Sendable {
         openWalk(at: stopID)
     }
 
+    private func markWalkStarted(_ stopID:Int) {
+        if workout.startedWalks == nil { workout.startedWalks = [] }
+        workout.startedWalks?.insert(stopID)
+        if workout.arrived[stopID] == nil { workout.arrived[stopID] = now }
+        visited.insert(stopID)
+    }
+
     private func openWalk(at stopID: Int?) {
         inspectedWalkID = nil
         undoOffer = nil
@@ -816,17 +825,14 @@ private final class DraftWriter: Sendable {
         walkMap = true
         walkStopID = stopID
         if mode == .live || mode == .paused {
+            navigator.suspendGuidance()
             workout.breakLog?.end()
             recordingSince = Date()
             // The walk action is offered up to 60 m from the trailhead. A
             // rider can park just outside the automatic arrival radius.
-            if let stopID,
-               abs(track.stops[stopID].meters - progress) <= 60,
-               plannedWalk(at:stopID) != nil {
-                if workout.startedWalks == nil { workout.startedWalks = [] }
-                workout.startedWalks?.insert(stopID)
-                if workout.arrived[stopID] == nil { workout.arrived[stopID] = now }
-                visited.insert(stopID)
+            if !restoredWalking, let stopID, let stop = plannedWalk(at:stopID)?.stop,
+               abs(stop.meters - progress) <= 60, track.sameLeg(progress,stop.meters) {
+                markWalkStarted(stopID)
             }
             if !restoredWalking && bike == nil && canSaveBike {
                 workout.parking = position
@@ -870,6 +876,7 @@ private final class DraftWriter: Sendable {
         undoOffer = nil
         nearbyDestination = nil
         restoredWalking = mode == .walking || restoredWalking
+        navigator.suspendGuidance()
         mode = .paused
         recordingSince = nil
         workout.breakLog?.end()
@@ -902,6 +909,13 @@ private final class DraftWriter: Sendable {
         // The pin has served its purpose. A later walking leg gets its own.
         if mode == .walking || restoredWalking {
             offerUndo(.resumed(workout,walkStopID,visited))
+            // A free walk can become a planned one via Show walk. Only
+            // consume its reminder after a recorded walk at this stop.
+            if walkDistance > 0, let bike, let id = walkStopID,
+               let stop = plannedWalk(at:id)?.stop, bike.meters(to:stop.point) <= 35,
+               abs(progress - stop.meters) <= 35, track.sameLeg(progress,stop.meters) {
+                markWalkStarted(id)
+            }
             workout.parking = nil
             workout.parkingAccuracy = nil
             workout.walks?.end()
@@ -1065,7 +1079,12 @@ private final class DraftWriter: Sendable {
             return
         }
         if let old = position, let lastFix, date.timeIntervalSince(lastFix) < 12,
-           old.meters(to: point) > max(40, date.timeIntervalSince(lastFix)*20) { return }
+           old.meters(to: point) > max(40, date.timeIntervalSince(lastFix)*20) {
+            // Keep the last good dot but do not confirm parking or a bike
+            // return using a fix that the newer measurement contradicted.
+            rejectedAt = max(rejectedAt ?? .distantPast, date)
+            return
+        }
         now = .now
         lastFix = date
         position = point
@@ -1162,8 +1181,11 @@ private final class DraftWriter: Sendable {
         if route.isLoop && workout.progress < seam && match.meters > route.length - seam { return false }
         let threshold = min(8, route.length / 15)
         let reachedEnd = route.length - match.meters < threshold && point.meters(to: route.points.last!) < threshold
+        // A perpendicular or overshooting fix can project exactly onto the
+        // last vertex while the rider is still well outside the finish.
+        guard reachedEnd || match.meters < route.length else { return false }
         let finishedNow = reachedEnd && workout.progress < route.length
-        workout.progress = reachedEnd ? route.length : match.meters
+        workout.progress = reachedEnd ? route.length : route.anchoredDistance(match)
         guard let stop = route.nearby(point, progress: workout.progress), workout.arrived[stop.id] == nil else {
             return finishedNow
         }

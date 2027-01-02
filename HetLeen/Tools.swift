@@ -61,17 +61,19 @@ struct History: View {
                 ForEach(rides) { item in
                     VStack(alignment:.leading,spacing:10) {
                         Text(item.date,format:.dateTime.day().month().year().hour().minute()).font(.caption).foregroundStyle(.secondary)
-                        Text((item.title ?? "Het Leen")+" · "+km(item.distance)).font(.headline)
+                        Text((item.title ?? "Het Leen") + (item.walkingOnly ? "" : " · "+km(item.distance))).font(.headline)
                         if let distance = item.walkingDistance, distance > 0 {
                             Label(distanceText(distance) + t(" on foot", " пішки"), systemImage:"figure.walk")
                                 .font(.subheadline).foregroundStyle(Color.violet)
                         }
-                        Text(duration(Int(item.moving/60))+"  ·  "+String(format:"%.1f", item.distance*3.6/max(1,item.moving))+t(" km/h"," км/год")+"  ·  ↑ "+distanceText(item.gain))
-                            .font(.subheadline)
+                        if !item.walkingOnly {
+                            Text(recapTime(item.moving)+"  ·  "+String(format:"%.1f", item.distance*3.6/max(1,item.moving))+t(" km/h"," км/год")+"  ·  ↑ "+distanceText(item.gain))
+                                .font(.subheadline)
+                        }
                         Button { ride.finishedRide = item } label: {
                             Label(t("Ride recap", "Підсумки поїздки"), systemImage:"play.circle.fill")
                         }.buttonStyle(.borderless).accessibilityIdentifier("rideMemory")
-                        if !ride.active {
+                        if !ride.active && !item.walkingOnly {
                             Button {
                                 let source = MemorySource(item)
                                 if source.walk != nil { action = RecordedAction(source:source, reuse:true) }
@@ -80,7 +82,11 @@ struct History: View {
                                 Label(t("Use as route","Створити маршрут"),systemImage:"point.topleft.down.to.point.bottomright.curvepath")
                             }.buttonStyle(.borderless).disabled(preparing).accessibilityIdentifier("rideToRoute")
                         }
-                        if (item.walkingDistance ?? 0) > 0 {
+                        if item.walkingOnly, let walk = item.walkGPX {
+                            ShareLink(item:RideFile(data:walk),preview:SharePreview("GPX")) {
+                                Label(t("Export walk","Експорт прогулянки")+" · GPX",systemImage:"square.and.arrow.up")
+                            }.buttonStyle(.borderless).accessibilityIdentifier("rideExport")
+                        } else if (item.walkingDistance ?? 0) > 0 {
                             Button {
                                 action = RecordedAction(source:MemorySource(item), reuse:false)
                             } label: {
