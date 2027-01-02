@@ -26,6 +26,7 @@
 		4703FAE6C7B0F7ECD1EC03A0 /* MapLibre.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 9A1CB4CE9FE2DEEC910CDB00 /* MapLibre.xcframework */; };
 		47B375BD00FA3F4CACE59A8E /* RideMoments.swift in Sources */ = {isa = PBXBuildFile; fileRef = 342F2B5541CAE993912DA595 /* RideMoments.swift */; };
 		497DE2A0A344F51385B11A7C /* RideActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAC77ABDF2AFA545B2DE9EDF /* RideActivity.swift */; };
+		4E3DBED053EB52C2BCCB730F /* Settlement.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC35E996E2565BD6EE74DED6 /* Settlement.swift */; };
 		5CFAA2024DC73DEABD5B8098 /* Itinerary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D96CFA9F810E75524F45C60 /* Itinerary.swift */; };
 		5E1333C80055AC50E6382956 /* BuilderMap.swift in Sources */ = {isa = PBXBuildFile; fileRef = 63F040D8220D86BA9E21AF9D /* BuilderMap.swift */; };
 		665E538D5FD546403D6BC34C /* RideActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAC77ABDF2AFA545B2DE9EDF /* RideActivity.swift */; };
@@ -195,6 +196,7 @@
 		E3E165C8021D78543728F357 /* MixedGPX.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MixedGPX.swift; sourceTree = "<group>"; };
 		E693B0ACF879B762EE0C197E /* TripTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TripTests.swift; sourceTree = "<group>"; };
 		E79709A97F16245E01EB2A3D /* RouteLibraryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouteLibraryTests.swift; sourceTree = "<group>"; };
+		EC35E996E2565BD6EE74DED6 /* Settlement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Settlement.swift; sourceTree = "<group>"; };
 		EF5271150AAB6066C2E78667 /* DayTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DayTools.swift; sourceTree = "<group>"; };
 		F156D64DFC7AA933D0204ADB /* MapTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapTests.swift; sourceTree = "<group>"; };
 		F20451C2B52E1C048475AF96 /* HetLeenUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = HetLeenUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -256,6 +258,7 @@
 				F8DE7F13C73306F530506BF8 /* RideSchedule.swift */,
 				116AF3B5B021B237AC00888A /* Route.swift */,
 				2482729874E68752A7848482 /* RouteSights.swift */,
+				EC35E996E2565BD6EE74DED6 /* Settlement.swift */,
 				87FFBF6B9F38E2A9EAA91540 /* SimulatorReview.swift */,
 				E0D1D06A3CD7380763146425 /* Tools.swift */,
 				E28AABD470AE2DD5C1BC709E /* Trip.swift */,
@@ -599,6 +602,7 @@
 				74013E2BFE970F348FBBC0EA /* RideSchedule.swift in Sources */,
 				BA51D8C243D020F865475E73 /* Route.swift in Sources */,
 				204BA2EAEC87996AF4EFA8CD /* RouteSights.swift in Sources */,
+				4E3DBED053EB52C2BCCB730F /* Settlement.swift in Sources */,
 				6990A2944A63E9871D72D33F /* SimulatorReview.swift in Sources */,
 				AC6B461B0113577B62956E95 /* Tools.swift in Sources */,
 				2BBF39D8B8EE2F841EED43B7 /* Trip.swift in Sources */,
@@ -766,7 +770,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 13;
+				CURRENT_PROJECT_VERSION = 14;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
@@ -787,7 +791,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LEEN_BUNDLE_ID = com.example.HetLeen;
-				MARKETING_VERSION = 1.6.4;
+				MARKETING_VERSION = 1.6.5;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -836,7 +840,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 13;
+				CURRENT_PROJECT_VERSION = 14;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -851,7 +855,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LEEN_BUNDLE_ID = com.example.HetLeen;
-				MARKETING_VERSION = 1.6.4;
+				MARKETING_VERSION = 1.6.5;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";

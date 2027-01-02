@@ -260,6 +260,40 @@ extension Ride {
 
 struct NavigationAccessory: View {
     @Environment(Ride.self) private var ride
+    @State private var place: Settlement?
+
+    private var rider: Geo? {
+        guard (ride.mode == .live || ride.previewing), !ride.walkMap, !ride.stale else { return nil }
+        return ride.actualPosition
+    }
+
+    @ViewBuilder private var instruction: some View {
+        if let cue = ride.turnCue {
+            Label(cue.street ?? ride.next.title,systemImage:"signpost.right.fill")
+        } else if let rough = ride.trip == nil ? GuideIndex.local.rough(after:ride.progress) : ride.navigator.surfaceNote {
+            Label(rough,systemImage:"exclamationmark.triangle.fill")
+        } else if ride.navigator.saver {
+            Label(t("Low power","Економія"),systemImage:"leaf.fill")
+        } else {
+            Label(ride.next.title,systemImage:"signpost.right.fill")
+        }
+    }
+
+    private func nearby(_ place:Settlement) -> some View {
+        let title = t("Near ","Поруч · ") + place.name
+        return HStack(spacing:4) {
+            Image(systemName:"mappin").font(.caption.bold()).accessibilityHidden(true)
+            Text(title)
+        }
+        .font(.system(.subheadline,design:.rounded,weight:.bold))
+        .foregroundStyle(Color.accent)
+        .padding(.horizontal,9).padding(.vertical,5)
+        .background(Color.accent.opacity(0.12),in:.capsule)
+        .accessibilityElement(children:.ignore)
+        .accessibilityLabel(title)
+        .accessibilityIdentifier("nearbySettlement")
+    }
+
     var body: some View {
         if ride.active && !ride.walkMap {
             HStack {
@@ -276,16 +310,20 @@ struct NavigationAccessory: View {
                         }
                     }
                     .disabled(ride.navigator.calculating)
-                } else if let cue = ride.turnCue {
-                    Label(cue.street ?? ride.next.title,systemImage:"signpost.right.fill").lineLimit(1)
-                } else if let rough = ride.trip == nil ? GuideIndex.local.rough(after:ride.progress) : ride.navigator.surfaceNote {
-                    Label(rough,systemImage:"exclamationmark.triangle.fill")
-                } else if ride.navigator.saver {
-                    Label(t("Low power","Економія"),systemImage:"leaf.fill")
+                    Spacer()
                 } else {
-                    Label(ride.next.title,systemImage:"signpost.right.fill").lineLimit(1)
+                    // Keep a long street name readable on compact displays.
+                    ViewThatFits(in:.horizontal) {
+                        if let place {
+                            HStack(spacing:5) {
+                                instruction.fixedSize()
+                                Spacer(minLength:0)
+                                nearby(place).fixedSize()
+                            }
+                        }
+                        HStack { instruction; Spacer(minLength:0) }
+                    }.lineLimit(1)
                 }
-                Spacer()
                 Button { ride.panel = .guidanceOptions } label: {
                     Image(systemName:ride.navigator.voice ? "speaker.wave.2.fill" : "speaker.slash.fill")
                         .frame(width:32,height:35)
@@ -295,6 +333,10 @@ struct NavigationAccessory: View {
             .font(.subheadline.bold()).foregroundStyle(.primary)
             .padding(.horizontal,12).padding(.vertical,3)
             .background(.regularMaterial,in:.capsule)
+            .onChange(of:rider,initial:true) { _,point in
+                let next = Settlement.near(point,keeping:place)
+                if place != next { place = next }
+            }
         }
     }
 }

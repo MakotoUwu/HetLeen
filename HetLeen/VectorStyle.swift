@@ -210,8 +210,27 @@ struct VectorStyle: Equatable {
                 add(group,group+"-disc","circle",["circle-radius":10,"circle-stroke-color":color,"circle-stroke-width":1.25,"circle-color":base],zoom:14,filter:["has","ref"])
                 labels(group,group+"-ref","{ref}",11,14,["has","ref"],color)
             }
-            labels("places","villages","{name}",13,12,["in","class","village","suburb","hamlet"])
-            labels("places","towns","{name}",17,8,["in","class","city","town"])
+            // Place names stay horizontal as the rider tilts or rotates the
+            // map. Give them priority over street names in the collision pass.
+            func settlement(_ key:String,_ classes:[String],_ zoom:Int,_ size:Double,_ major:Bool = false) {
+                let color = theme == .blueprint ? "#113B79" : ink("#064C3D","#ACF6DC")
+                let sizes:[[Double]] = [[9,size-2],[12,size],[15,size+2]]
+                add("places",key,"symbol",[
+                    "text-color":color, "text-halo-color":ink("#FFFFFC","#102720"),
+                    "text-halo-width":major ? 2.7 : 2.1
+                ],layout:[
+                    "text-field":"{name}","text-font":["Noto"],"text-size":["stops":sizes],
+                    "text-transform":major ? "uppercase" : "none",
+                    "text-letter-spacing":major ? 0.08 : 0.025, "text-padding":5,
+                    "text-variable-anchor":["center","top","bottom","left","right"],
+                    "text-radial-offset":0.55,"text-max-width":13,
+                    "text-pitch-alignment":"viewport","text-rotation-alignment":"viewport"
+                ],zoom:zoom,filter:["in","class"] + classes)
+            }
+            settlement("localities",["suburb","hamlet"],13,13)
+            settlement("villages",["village"],11,15.5)
+            settlement("towns",["town"],9,18.5,true)
+            settlement("cities",["city"],9,21,true)
             if atlas && networks {
                 labels("routes","national-ref","{ref}",12.0,12,
                        ["all",cycle.national,["has","ref"]],"#873356",true)

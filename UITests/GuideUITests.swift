@@ -114,6 +114,20 @@ import XCTest
         capture("Back to explore")
     }
 
+    func testNearbyNamesChangeAlongRideAndLeaveGuidanceAccessible() {
+        app.launchArguments = ["-AppleLanguages","(en)","-isolatedTrips","-ReviewSections","milestones",
+                               "-hapticTurns","NO","-voiceTurns","NO","-distanceMilestones","NO"]
+        app.launch()
+        for name in ["Near Waarschoot","Near Eeksken"] {
+            let location = app.descendants(matching:.any)
+                .matching(NSPredicate(format:"identifier == %@ AND label == %@","nearbySettlement",name))
+                .firstMatch
+            XCTAssertTrue(location.waitForExistence(timeout:12),name)
+            XCTAssertTrue(app.buttons["guidance"].isHittable)
+            XCTAssertTrue(app.buttons["guidanceOptions"].isHittable)
+        }
+    }
+
     func testKeepAwakeSettingDuringRecording() {
         app.launchArguments = ["-AppleLanguages","(en)","-isolatedTrips","-ReviewSections","milestones",
                                "-hapticTurns","NO","-voiceTurns","NO"]

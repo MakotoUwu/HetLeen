@@ -3,6 +3,56 @@ import UIKit
 @testable import HetLeen
 
 final class MapTests: XCTestCase {
+    func testNearbyNamesFollowActualLocationsInsideAllBundledMaps() throws {
+        let places = Settlement.bundled
+        XCTAssertFalse(places.isEmpty)
+        XCTAssertEqual(Set(places.map(\.center)).count,places.count)
+        XCTAssertTrue(places.allSatisfy { !$0.name.isEmpty })
+        for (metres,name) in [(0.0,"Eeklo"),(5_000,"Waarschoot"),(10_000,"Eeksken"),
+                              (14_100,"Beke"),(17_200,"Ronsele"),(19_250,"Oostwinkel")] {
+            XCTAssertEqual(Settlement.near(Track.loop.at(metres))?.name,name)
+        }
+        XCTAssertEqual(Settlement.near(Geo(51.054,3.725))?.name,"Gent")
+        XCTAssertEqual(Settlement.near(Geo(51.028,4.48))?.name,"Mechelen")
+        let eeklo = try XCTUnwrap(Settlement.near(Track.loop.at(0)))
+        XCTAssertNil(Settlement.near(nil,keeping:eeklo))
+        XCTAssertNil(Settlement.near(Geo(50.84,4.35),keeping:eeklo))
+    }
+
+    func testNearbyNameIsStableAroundAMidpoint() throws {
+        let town = try XCTUnwrap(Settlement.bundled.first { $0.name == "Eeklo" })
+        let village = try XCTUnwrap(Settlement.bundled.first { $0.name == "Waarschoot" })
+        let justPast = town.center.interpolate(village.center,0.505)
+        XCTAssertEqual(Settlement.near(justPast),village)
+        XCTAssertEqual(Settlement.near(justPast,keeping:town),town)
+        XCTAssertEqual(Settlement.near(town.center.interpolate(village.center,0.6),keeping:town),village)
+        XCTAssertEqual(Settlement.near(town.center,keeping:village),town)
+    }
+
+    func testPlaceNamesAppearBeforeStreetsAndStayUprightAcrossThemes() throws {
+        typealias JSON = [String:Any]
+        let pack = try XCTUnwrap(MapPack.all().first)
+        for theme in MapTheme.allCases {
+            let style = VectorStyle(theme:theme,networks:false,surfaces:false,trails:false,amenities:false,version:0)
+            let url = try style.write(packs:[pack])
+            defer { try? FileManager.default.removeItem(at:url) }
+            let spec = try XCTUnwrap(JSONSerialization.jsonObject(with:Data(contentsOf:url)) as? JSON)
+            let layers = try XCTUnwrap(spec["layers"] as? [JSON])
+            func label(_ key:String) throws -> JSON {
+                try XCTUnwrap(layers.first { ($0["id"] as? String) == "area-0-" + key })
+            }
+            let street = try XCTUnwrap(label("streets")["minzoom"] as? Int)
+            for key in ["cities","towns","villages","localities"] {
+                let layer = try label(key)
+                XCTAssertEqual(layer["source-layer"] as? String,"places")
+                XCTAssertLessThan(try XCTUnwrap(layer["minzoom"] as? Int),street)
+                let layout = try XCTUnwrap(layer["layout"] as? JSON)
+                XCTAssertEqual(layout["text-pitch-alignment"] as? String,"viewport")
+                XCTAssertEqual(layout["text-rotation-alignment"] as? String,"viewport")
+            }
+        }
+    }
+
     func testPhoneDirectionIsSeparateFromCourse() {
         XCTAssertEqual(Bearing.validHeading(trueNorth:359,magnetic:2,accuracy:14,age:1),359)
         XCTAssertEqual(Bearing.validHeading(trueNorth:-1,magnetic:2,accuracy:14,age:1),2)

@@ -25,6 +25,12 @@ Atlas is the default on the main map and in the route builder. If you already ch
 
 Signed routes can run along a shared street. A blue cycleway can also carry route dots. Zoom in to see local routes and cycleways from zoom 11, surface detail from 12 and numbered junctions from 14, where the pack contains the data.
 
+## Towns and villages
+
+City and town names use upright capitals. Zoom in for villages, then smaller settlements and streets. The map uses the `places` layer of each compatible pack.
+
+During cycling and preview, the **Near** label uses a [small offline index](../HetLeen/Offline/Places.json) of centres from the three bundled regions. It works with imported GPX routes in these regions. The lookup uses straight-line proximity, with shorter ranges for small places and a 150 m margin when switching. A name can appear even if the route bypasses the centre. No location is sent to a geocoding service. A long turn instruction takes precedence.
+
 ## Source and coverage
 
 Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). These derived regional databases are available under the [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/). The checked-in packs use the [Geofabrik Belgium extract](https://download.geofabrik.de/europe/belgium.html) dated 30 December 2026, 21:21:26 UTC. The [generation script](../Tools/build-maps.py) extracts, classifies, clips and simplifies that data.
@@ -41,6 +47,7 @@ python3 -m venv "$work/env"
 "$work/env/bin/python" -m pip install osmium==4.4.0 shapely==2.2.0 pmtiles==3.8.2 mapbox-vector-tile==2.3.0
 curl -fLsS https://download.geofabrik.de/europe/belgium-latest.osm.pbf -o "$work/belgium.osm.pbf"
 "$work/env/bin/python" Tools/build-maps.py "$work/belgium.osm.pbf" --regions Eeklo
+"$work/env/bin/python" Tools/build-places.py
 "$work/env/bin/python" Tools/test-maps.py -v
 ```
 

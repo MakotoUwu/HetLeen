@@ -29,7 +29,7 @@ for key in ["CFBundleShortVersionString", "CFBundleVersion"]:
         raise ValueError(f"Widget and app disagree on {key}")
 for file in [framework / "MapLibre",app / "Offline/HetLeen.gpx",app / "Offline/Eeklo.pmtiles",
              app / "Offline/Walk.gpx",app / "Maps/Gent.pmtiles",app / "Maps/Mechelen.pmtiles",
-             app / "Offline/GuideIndex.json", app / "Offline/BuilderEeklo.bin",
+             app / "Offline/Places.json", app / "Offline/GuideIndex.json", app / "Offline/BuilderEeklo.bin",
              app / "Offline/BuilderGent.bin", app / "Offline/BuilderMechelen.bin"]:
     if not file.stat().st_size:
         raise ValueError(f"Empty resource at {file}")

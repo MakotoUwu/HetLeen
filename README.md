@@ -2,7 +2,7 @@
 
 # Het Leen
 
-**[Download the iPhone app · v1.6.4](https://github.com/MakotoUwu/HetLeen/releases/download/v1.6.4/HetLeen-1.6.4-unsigned.ipa)** &nbsp; · &nbsp; [Install with Sideloadly](docs/releases/1.6.4.md) &nbsp; · &nbsp; [Release and checksum](https://github.com/MakotoUwu/HetLeen/releases/tag/v1.6.4)
+**[Download the iPhone app · v1.6.5](https://github.com/MakotoUwu/HetLeen/releases/download/v1.6.5/HetLeen-1.6.5-unsigned.ipa)** &nbsp; · &nbsp; [Install with Sideloadly](docs/releases/1.6.5.md) &nbsp; · &nbsp; [Release and checksum](https://github.com/MakotoUwu/HetLeen/releases/tag/v1.6.5)
 
 Requires iOS 18 or later. Sign the unsigned IPA with your Apple Account on a Mac or Windows PC. A free account needs a refresh every seven days. You can skip Xcode when using [Sideloadly](https://sideloadly.io/faq).
 
@@ -53,6 +53,7 @@ Planning works offline within one included region at a time. Extra PMTiles files
 | When | What to try |
 | --- | --- |
 | Meeting friends | Open **Plan → Ride together**. Pick a stop, time and group size. The QR code opens a fixed pin in Apple Maps. **Share invitation** includes the time too. Nobody’s live position is shared. |
+| Finding your bearings | Towns and cities appear in large capitals. A green **Near** label follows your position as you ride, even when the centre is off screen. It uses the three built-in offline maps. |
 | Following a route | Tap the speaker for spoken turns and vibrations. One pulse means left, two mean right. Look for rough surfaces ahead and an orange path back to the route when a local connection is available. |
 | Approaching a stop | A card can appear up to 400 m ahead. **Explore** opens the stop and nearby places. **Skip** hides the card for this ride and keeps the stop in the plan. Distances to nearby places are straight-line estimates. |
 | Taking a spontaneous walk | Tap **Park & Explore** while recording. Check the bike pin, then walk. **Retrace** shows your recorded path back. At the bike, tap **Resume ride**. Cycling distance stays where you left it. |
