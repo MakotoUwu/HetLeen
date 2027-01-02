@@ -18,7 +18,7 @@ jobs:
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'workflow_dispatch' ||
        github.event.head_commit.message == 'Release Het Leen 1.7.1 for Sideloadly')
-    runs-on: xcode-27
+    runs-on: macos-latest
     timeout-minutes: 20
     permissions:
       contents: write
@@ -32,9 +32,14 @@ jobs:
           Tools/prepare-maplibre.sh
           python3 Tools/prepare-route.py
       - name: Build and inspect the unsigned iPhone archive
-        env:
-          DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-        run: Tools/build-ipa.sh
+        shell: bash
+        run: |
+          # Match the tested toolchain when the hosted image includes it.
+          if [[ -d /Applications/Xcode_27.2.app/Contents/Developer ]]; then
+            export DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer
+          fi
+          xcodebuild -version
+          Tools/build-ipa.sh
       - name: Publish v1.7.1 with the IPA and checksum
         env:
           GH_TOKEN: ${{ github.token }}

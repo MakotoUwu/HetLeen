@@ -2,7 +2,7 @@
 
 # Het Leen
 
-**[Завантажити застосунок для iPhone · v1.7.1](https://github.com/MakotoUwu/HetLeen/releases/download/v1.7.1/HetLeen-1.7.1-unsigned.ipa)** &nbsp; · &nbsp; [Реліз і контрольна сума](https://github.com/MakotoUwu/HetLeen/releases/tag/v1.7.1)
+**[Завантажити останню версію для iPhone та контрольну суму](https://github.com/MakotoUwu/HetLeen/releases/latest)**
 
 Потрібна iOS 18 або новіша. Для встановлення без Xcode відкрийте [Sideloadly](https://sideloadly.io/) на Mac або ПК з Windows, під’єднайте iPhone, перетягніть IPA у вікно програми й підпишіть його своїм обліковим записом Apple. За безкоштовного облікового запису підпис потрібно [поновлювати кожні сім днів](https://sideloadly.io/faq).
 
