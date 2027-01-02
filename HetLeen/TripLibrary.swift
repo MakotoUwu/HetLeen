@@ -149,9 +149,10 @@ private struct PlanAttachment: Transferable {
 private struct GPXAttachment: Transferable {
     let track: Track
     let title: String
+    let walking: Bool
     static var transferRepresentation: some TransferRepresentation {
         DataRepresentation(exportedContentType: UTType(importedAs:"com.topografix.gpx")) { value in
-            value.track.gpx(title:value.title)
+            value.track.gpx(title:value.title, walking:value.walking)
         }.suggestedFileName("Route.gpx")
     }
 }
@@ -159,8 +160,9 @@ private struct GPXAttachment: Transferable {
 struct TripGPXButton: View {
     var track: Track
     var title: String
+    var walking = false
     var body: some View {
-        ShareLink(item:GPXAttachment(track:track, title:title),preview:SharePreview(title)) {
+        ShareLink(item:GPXAttachment(track:track, title:title, walking:walking),preview:SharePreview(title)) {
             Label(t("Export GPX","Експорт GPX"),systemImage:"square.and.arrow.up")
         }
     }

@@ -2,7 +2,7 @@
 
 # Het Leen
 
-**[Download the iPhone app · v1.6.9](https://github.com/MakotoUwu/HetLeen/releases/download/v1.6.9/HetLeen-1.6.9-unsigned.ipa)** &nbsp; · &nbsp; [Install with Sideloadly](docs/releases/1.6.9.md) &nbsp; · &nbsp; [Release and checksum](https://github.com/MakotoUwu/HetLeen/releases/tag/v1.6.9)
+**[Download the iPhone app · v1.7.0](https://github.com/MakotoUwu/HetLeen/releases/download/v1.7.0/HetLeen-1.7.0-unsigned.ipa)** &nbsp; · &nbsp; [Install with Sideloadly](docs/releases/1.7.0.md) &nbsp; · &nbsp; [Release and checksum](https://github.com/MakotoUwu/HetLeen/releases/tag/v1.7.0)
 
 Requires iOS 18 or later. Sign the unsigned IPA with your Apple Account on a Mac or Windows PC. A free account needs a refresh every seven days. You can skip Xcode when using [Sideloadly](https://sideloadly.io/faq).
 
@@ -62,7 +62,7 @@ Planning works offline within one included region at a time. Extra PMTiles files
 | Every 5 km | A little forest scene appears over the distance for a few seconds. Only cycling counts. Turn it off under **Ride guidance → Celebrate every 5 km**. |
 | Screen while riding | The screen stays awake during a live ride with Het Leen open, even at a stop. Pause, walk, finish or leave the app to restore Auto-Lock. To change this, tap the sliders and open **Recording → Keep screen awake**. |
 | Saving power | **Ride guidance → Low power** reduces map refreshes and requests fewer cycling GPS updates. Short movements may be missed. Walking keeps its usual GPS settings. |
-| After the ride | Open **Rides → Ride recap** to follow your recording and revisit guide photos where available. **Share card** previews an image with the route outline, date, title and stats. Walking stats require a recorded walk. |
+| After the ride | Open **Rides → Ride recap** to follow your recording and revisit guide photos where available. In **Share card**, choose **Still** for an image or **Motion** for a seven-second video. Both show the recorded route, title, date and stats. If a chat app stalls, use **Copy image** and paste it into the chat, or **Save video** and attach the MP4 from Files. |
 
 ## Try the walk
 

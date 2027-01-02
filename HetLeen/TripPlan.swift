@@ -190,7 +190,7 @@ struct TripStopView: View {
         ActionLink(t("Open in Apple Maps","Відкрити в Картах Apple"),pin)
         if let walk = stop.walk {
             Divider()
-            TripGPXButton(track:walk,title:stop.title)
+            TripGPXButton(track:walk,title:stop.title,walking:true)
             Text(t("Share a walking GPX only if you have permission.", "Діліться пішохідним треком GPX лише з дозволу автора."))
                 .font(.footnote).foregroundStyle(.secondary)
         }

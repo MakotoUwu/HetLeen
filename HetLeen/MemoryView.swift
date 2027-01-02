@@ -1,5 +1,4 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
 /// Snapshot SwiftData on the main actor. Parsing never needs the model context.
 struct MemorySource: Identifiable, Sendable {
@@ -12,6 +11,7 @@ struct MemorySource: Identifiable, Sendable {
     let gain: Double
     let bike: Data
     let walk: Data?
+    var elapsed: TimeInterval? = nil
     #if DEBUG && targetEnvironment(simulator)
     private(set) var demo = false
     #endif
@@ -21,7 +21,7 @@ extension MemorySource {
     @MainActor init(_ saved: SavedRide) {
         self.init(title:saved.title ?? "Het Leen", date:saved.date, bikeMeters:saved.distance,
                   walkMeters:saved.walkingDistance, moving:saved.moving, gain:saved.gain,
-                  bike:saved.recording, walk:saved.walkGPX)
+                  bike:saved.recording, walk:saved.walkGPX, elapsed:saved.end.timeIntervalSince(saved.date))
     }
 
     #if DEBUG && targetEnvironment(simulator)
@@ -61,7 +61,7 @@ private enum Ink {
 }
 
 /// One local projection for the two activities. Separate subpaths preserve all GPX breaks.
-private struct MemoryDrawing {
+struct MemoryDrawing {
     let replay: MemoryReplay
     let bike: Path
     let walk: Path
@@ -394,96 +394,6 @@ struct MemoryView: View {
             NavigationLink { Sources() } label: {
                 Label(t("Guide photos & credits","Фото з путівника й автори"),systemImage:"info.circle").font(.footnote)
             }
-        }
-    }
-}
-
-private struct MemoryPrint: View {
-    let source: MemorySource
-    let drawing: MemoryDrawing
-
-    var body: some View {
-        VStack(alignment:.leading, spacing:0) {
-            HStack {
-                Label("Het Leen",systemImage:"leaf.fill").foregroundStyle(Ink.bike)
-                Spacer()
-                Text(source.date,format:.dateTime.day().month(.abbreviated).year())
-            }.font(.system(size:14,weight:.medium))
-            Text(source.title).font(.system(size:39,weight:.bold)).tracking(-1.5)
-                .lineLimit(1).minimumScaleFactor(0.5).padding(.top,8)
-            MemoryRoute(drawing:drawing,frame:drawing.replay.frame(1))
-            Rectangle().fill(.white.opacity(0.25)).frame(height:1)
-            HStack(spacing:12) {
-                if drawing.replay.bike != nil {
-                    metric(t("Cycling","Велосипедом"), "bicycle", km(source.bikeMeters), Ink.bike)
-                }
-                if let meters = source.walkMeters, meters > 0 {
-                    metric(t("Walking","Пішки"),"figure.walk",distanceText(meters), Ink.walk)
-                }
-                if drawing.replay.bike != nil {
-                    metric(t("Ascent","Підйом"), "mountain.2", distanceText(source.gain), Ink.gold)
-                }
-            }.padding(.top,17)
-        }
-        .foregroundStyle(.white).padding(24)
-        .frame(width:360,height:450).background { MemoryPaper() }
-        .environment(\.dynamicTypeSize,.medium)
-    }
-
-    private func metric(_ label: String, _ symbol: String, _ value: String, _ ink: Color) -> some View {
-        VStack(alignment:.leading,spacing:6) {
-            Label(label,systemImage:symbol).foregroundStyle(ink).font(.system(size:12,weight:.semibold))
-            Text(value).font(.system(size:23,weight:.bold,design:.rounded))
-        }.frame(maxWidth:.infinity,alignment:.leading).lineLimit(1).minimumScaleFactor(0.64)
-    }
-}
-
-private struct MemoryPNG: Transferable {
-    let data: Data
-    static var transferRepresentation: some TransferRepresentation {
-        DataRepresentation(exportedContentType:.png) { $0.data }.suggestedFileName("Het-Leen.png")
-    }
-}
-
-private struct MemoryShare: View {
-    let source: MemorySource
-    let drawing: MemoryDrawing
-    @Environment(\.dismiss) private var dismiss
-    @State private var image: UIImage?
-    @State private var png: Data?
-    @State private var failed = false
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing:22) {
-                    if let image, let png {
-                        let art = Image(uiImage:image)
-                        art.resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius:22))
-                            .accessibilityLabel(source.title + " · " + km(source.bikeMeters))
-                        Text(t("The image shows your route outline, title, date and stats. Your GPX stays on this device.",
-                               "На зображенні є контур маршруту, назва, дата та статистика. Файл GPX залишається на пристрої."))
-                            .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                        ShareLink(item:MemoryPNG(data:png),preview:SharePreview(source.title,image:art)) {
-                            Label(t("Share image","Поділитися зображенням"), systemImage:"square.and.arrow.up")
-                        }.buttonStyle(Primary()).accessibilityIdentifier("shareRideImage")
-                    } else if failed {
-                        Text(t("Couldn’t create the image. Try again.", "Не вдалося створити зображення. Спробуйте ще раз."))
-                    } else { ProgressView() }
-                }.padding(22)
-            }
-            .navigationTitle(t("Your ride card","Картка поїздки"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement:.cancellationAction) { Button(t("Done","Готово")) { dismiss() } }
-            }
-        }.task {
-            // Render only the chosen artwork. No location metadata or guide photos are exported.
-            let renderer = ImageRenderer(content:MemoryPrint(source:source, drawing:drawing))
-            renderer.scale = 3
-            guard let result = renderer.uiImage, let bytes = result.pngData() else { failed = true; return }
-            image = result
-            png = bytes
         }
     }
 }

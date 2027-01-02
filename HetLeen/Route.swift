@@ -170,8 +170,9 @@ struct Track: Codable, Sendable {
         stops = decoded
     }
 
-    func gpx(title: String) -> Data {
-        Data((GPX.header + waypointXML() + trackXML(title:title) + "</gpx>").utf8)
+    func gpx(title: String, walking: Bool = false) -> Data {
+        let track = trackXML(title:title, type:walking ? "walking" : nil)
+        return Data((GPX.header + waypointXML() + track + "</gpx>").utf8)
     }
 
     func waypointXML(includeDistances: Bool = false) -> String {

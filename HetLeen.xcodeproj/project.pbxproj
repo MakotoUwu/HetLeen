@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		037C546EBCB2E2A6764DBE65 /* RouteLibraryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E79709A97F16245E01EB2A3D /* RouteLibraryTests.swift */; };
 		0B8BA18CC065BA3DA6CC63B6 /* RideTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8CFAF600782DA4ECD072E2B1 /* RideTests.swift */; };
+		0FBAA2DA69FD7C6C3C5BE136 /* RideCardShare.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B90E1E0DDF415BEA4759AF1 /* RideCardShare.swift */; };
 		18015CF44382D33A241D9A6F /* MemoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 606AD8B1D2D8D2BFCC8A4CC3 /* MemoryView.swift */; };
 		1888DA22FC482102F86B200F /* Discovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5A98E45FD541C7CF6B2DD5C /* Discovery.swift */; };
 		198E03EF3AFC44CE18ED68D4 /* VectorStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA13E84AD52E20D38BA95471 /* VectorStyle.swift */; };
@@ -49,6 +50,7 @@
 		8A401797C61DC054EFF08F73 /* RecapMigrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A31BB59AC1CC8814039D41F9 /* RecapMigrationTests.swift */; };
 		8E47B7A336665B3086FDE843 /* TripTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E693B0ACF879B762EE0C197E /* TripTests.swift */; };
 		919DBB09B7D8F9B4EEA2752A /* MapTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F156D64DFC7AA933D0204ADB /* MapTests.swift */; };
+		923E9ACB5C78EAC735831B54 /* RideCardArtwork.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1F835FA2A7E2E930755A094 /* RideCardArtwork.swift */; };
 		9313DC4F8FFB7B445C41AB01 /* BuilderDraft.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD4DB778A77A3DF8F9FD88E9 /* BuilderDraft.swift */; };
 		933691DFC8667407B3D67928 /* MapPacks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80B04A7CCCF50FA1342AEAB7 /* MapPacks.swift */; };
 		954A5A21E2DFD2D0C9B62F77 /* WalkLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D7853C5D5A5C82230696B46 /* WalkLog.swift */; };
@@ -76,6 +78,7 @@
 		EAD07C4E8DFC27DCBD832E4C /* BuilderGraph.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB3946D6DA3D57F799E1F7E1 /* BuilderGraph.swift */; };
 		ECD67D618917DBAAE53B02D9 /* HetLeenApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4271CBC702C18BBACC0D515 /* HetLeenApp.swift */; };
 		EEC5D2FA7A526629158C28D1 /* BuilderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CFFB5DECD85138D1A4CF380E /* BuilderView.swift */; };
+		EF29D253F896F388F25FE8A3 /* RideCardMovie.swift in Sources */ = {isa = PBXBuildFile; fileRef = C77D486504F9BE94146B187B /* RideCardMovie.swift */; };
 		F0DDAEC9FBF51FE1FBB5D214 /* RideFieldTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60ACA18771A6C23916FEB662 /* RideFieldTests.swift */; };
 		F32D9538F4ED9701117752F0 /* CustomTripTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E72FDB755D55DCE152A6C4E /* CustomTripTests.swift */; };
 		F495E0E0E93D873F39832125 /* DayTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF5271150AAB6066C2E78667 /* DayTools.swift */; };
@@ -146,6 +149,7 @@
 		322FD889C94212A76BA26324 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		33240C1D3DDDB032BEAC3385 /* VectorMap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VectorMap.swift; sourceTree = "<group>"; };
 		342F2B5541CAE993912DA595 /* RideMoments.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RideMoments.swift; sourceTree = "<group>"; };
+		3B90E1E0DDF415BEA4759AF1 /* RideCardShare.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RideCardShare.swift; sourceTree = "<group>"; };
 		400DF5B3BEBB00D3025F6024 /* GuideUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GuideUITests.swift; sourceTree = "<group>"; };
 		5D96CFA9F810E75524F45C60 /* Itinerary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Itinerary.swift; sourceTree = "<group>"; };
 		606AD8B1D2D8D2BFCC8A4CC3 /* MemoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoryView.swift; sourceTree = "<group>"; };
@@ -180,10 +184,12 @@
 		AB3946D6DA3D57F799E1F7E1 /* BuilderGraph.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BuilderGraph.swift; sourceTree = "<group>"; };
 		AC3892B6C492B47B9C0DC0D0 /* RideLive.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = RideLive.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		B06499DF2AC874D175EADD47 /* TripPlan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TripPlan.swift; sourceTree = "<group>"; };
+		B1F835FA2A7E2E930755A094 /* RideCardArtwork.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RideCardArtwork.swift; sourceTree = "<group>"; };
 		B464FAB7339F51119B807824 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		C217E55249E0259C6362143C /* RideMap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RideMap.swift; sourceTree = "<group>"; };
 		C44CEAAF6637C67A21734F47 /* Parking.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Parking.swift; sourceTree = "<group>"; };
 		C73B12541C510350A5EC85BF /* BuilderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BuilderTests.swift; sourceTree = "<group>"; };
+		C77D486504F9BE94146B187B /* RideCardMovie.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RideCardMovie.swift; sourceTree = "<group>"; };
 		C92421CB104823319E60D6A5 /* MemoryReplayTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoryReplayTests.swift; sourceTree = "<group>"; };
 		C939EEF722133C31C969998F /* WalkAheadTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalkAheadTests.swift; sourceTree = "<group>"; };
 		CD4DB778A77A3DF8F9FD88E9 /* BuilderDraft.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BuilderDraft.swift; sourceTree = "<group>"; };
@@ -256,6 +262,9 @@
 				6391BD92658BE4D34DC5D419 /* RecapStats.swift */,
 				FC553B2EBAE3F8AE4D571597 /* Recording.swift */,
 				F3D0AD9AA71486E41BC63AF3 /* RideBreaks.swift */,
+				B1F835FA2A7E2E930755A094 /* RideCardArtwork.swift */,
+				C77D486504F9BE94146B187B /* RideCardMovie.swift */,
+				3B90E1E0DDF415BEA4759AF1 /* RideCardShare.swift */,
 				C217E55249E0259C6362143C /* RideMap.swift */,
 				815327B0221F923C1327F2BD /* RideMilestone.swift */,
 				342F2B5541CAE993912DA595 /* RideMoments.swift */,
@@ -603,6 +612,9 @@
 				FCE651A91E4C6C7C22E46F36 /* Recording.swift in Sources */,
 				497DE2A0A344F51385B11A7C /* RideActivity.swift in Sources */,
 				1AB48EE88B78268DCC139E8B /* RideBreaks.swift in Sources */,
+				923E9ACB5C78EAC735831B54 /* RideCardArtwork.swift in Sources */,
+				EF29D253F896F388F25FE8A3 /* RideCardMovie.swift in Sources */,
+				0FBAA2DA69FD7C6C3C5BE136 /* RideCardShare.swift in Sources */,
 				3632B5AE7810DD5B4E7821CB /* RideMap.swift in Sources */,
 				2AF9A37BAD7A9CB2CCF58999 /* RideMilestone.swift in Sources */,
 				47B375BD00FA3F4CACE59A8E /* RideMoments.swift in Sources */,
@@ -778,7 +790,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 18;
+				CURRENT_PROJECT_VERSION = 19;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
@@ -799,7 +811,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LEEN_BUNDLE_ID = com.example.HetLeen;
-				MARKETING_VERSION = 1.6.9;
+				MARKETING_VERSION = 1.7.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -848,7 +860,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 18;
+				CURRENT_PROJECT_VERSION = 19;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -863,7 +875,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LEEN_BUNDLE_ID = com.example.HetLeen;
-				MARKETING_VERSION = 1.6.9;
+				MARKETING_VERSION = 1.7.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";

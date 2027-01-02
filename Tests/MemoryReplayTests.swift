@@ -1,5 +1,8 @@
 import SwiftData
 import XCTest
+import AVFoundation
+import UIKit
+import UniformTypeIdentifiers
 @testable import HetLeen
 
 // The store on an existing installation may predate walking recordings.
@@ -153,5 +156,113 @@ final class MemoryReplayTests: XCTestCase {
         XCTAssertFalse(replay.frame(0.55).walking)
         XCTAssertTrue(replay.frame(0.85).walking)
         XCTAssertEqual(replay.frame(1).point,b)
+    }
+
+    #if DEBUG && targetEnvironment(simulator)
+    @MainActor func testExportExampleRideCard() async throws {
+        var source = MemorySource.example()
+        source.elapsed = source.moving + 3300
+        let replay = try MemoryReplay(ride:source.bike,walking:source.walk)
+        let card = try XCTUnwrap(RideCardArtwork(source:source,drawing:MemoryDrawing(replay)))
+        let image = try XCTUnwrap(card.still())
+        XCTAssertEqual(image.width,1080)
+        XCTAssertEqual(image.height,1350)
+        let png = try XCTUnwrap(UIImage(cgImage:image).pngData())
+        var file: CardMedia? = try CardMedia.still(UIImage(cgImage:image))
+        let imageURL = try XCTUnwrap(file?.url)
+        XCTAssertEqual(imageURL.lastPathComponent,"Het-Leen.png")
+        XCTAssertEqual(try Data(contentsOf:imageURL),png)
+        file = nil
+        XCTAssertFalse(FileManager.default.fileExists(atPath:imageURL.path))
+        let clipboard = UIPasteboard.withUniqueName()
+        defer { UIPasteboard.remove(withName:clipboard.name) }
+        XCTAssertTrue(CardClipboard.copy(UIImage(cgImage:image),to:clipboard))
+        XCTAssertEqual(clipboard.numberOfItems,1)
+        XCTAssertEqual(clipboard.data(forPasteboardType:UTType.png.identifier),png)
+        XCTAssertNil(clipboard.string)
+        XCTAssertNil(clipboard.url)
+        let still = XCTAttachment(data:png,uniformTypeIdentifier:UTType.png.identifier)
+        still.name = "RideCard"
+        still.lifetime = .keepAlways
+        add(still)
+        let clip = try CardMedia(type:.mpeg4Movie)
+        defer { withExtendedLifetime(clip) {} }
+        let url = clip.url
+        XCTAssertEqual(url.lastPathComponent,"Het-Leen.mp4")
+        try await card.export(to:url)
+        let asset = AVURLAsset(url:url)
+        let duration = try await asset.load(.duration)
+        XCTAssertEqual(duration.seconds,7,accuracy:0.002)
+        let movie = XCTAttachment(data:try Data(contentsOf:url),uniformTypeIdentifier:UTType.mpeg4Movie.identifier)
+        movie.name = "RideMotion"
+        movie.lifetime = .keepAlways
+        add(movie)
+    }
+    #endif
+
+    func testCardMovieDecodesAllFramesUprightAtThirtyFPS() async throws {
+        let url = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp4")
+        defer { try? FileManager.default.removeItem(at:url) }
+        let frames = 12, fps = 30
+        try await RideCardMovie.export(to:url, width:864, height:1080, frames:frames, fps:fps) { context, progress in
+            // Green top half, bottom fading from black to white.
+            context.setFillColor(red:0, green:1, blue:0, alpha:1)
+            context.fill(CGRect(x:0, y:540, width:864, height:540))
+            context.setFillColor(gray:progress, alpha:1)
+            context.fill(CGRect(x:0, y:0, width:864, height:540))
+        }
+        let asset = AVURLAsset(url:url)
+        let tracks = try await asset.load(.tracks)
+        XCTAssertEqual(tracks.map(\.mediaType), [.video])
+        let track = try XCTUnwrap(tracks.first)
+        let formats = try await track.load(.formatDescriptions)
+        XCTAssertEqual(CMFormatDescriptionGetMediaSubType(try XCTUnwrap(formats.first)), kCMVideoCodecType_H264)
+        let size = try await track.load(.naturalSize)
+        XCTAssertEqual(size, CGSize(width:864, height:1080))
+        let duration = try await asset.load(.duration)
+        XCTAssertEqual(duration.seconds, Double(frames) / Double(fps), accuracy:0.002)
+
+        let reader = try AVAssetReader(asset:asset)
+        let output = AVAssetReaderTrackOutput(track:track, outputSettings:[
+            kCVPixelBufferPixelFormatTypeKey as String:kCVPixelFormatType_32BGRA
+        ])
+        reader.add(output)
+        XCTAssertTrue(reader.startReading())
+        var count = 0
+        while let sample = output.copyNextSampleBuffer() {
+            XCTAssertEqual(sample.presentationTimeStamp.seconds, Double(count) / Double(fps), accuracy:0.002)
+            let buffer = try XCTUnwrap(sample.imageBuffer)
+            guard CVPixelBufferLockBaseAddress(buffer,.readOnly) == kCVReturnSuccess else {
+                return XCTFail("Failed to read decoded frame")
+            }
+            defer { CVPixelBufferUnlockBaseAddress(buffer,.readOnly) }
+            let bytes = try XCTUnwrap(CVPixelBufferGetBaseAddress(buffer)).assumingMemoryBound(to:UInt8.self)
+            let stride = CVPixelBufferGetBytesPerRow(buffer)
+            let top = 270*stride + 432*4, bottom = 810*stride + 432*4
+            XCTAssertGreaterThan(bytes[top+1], 225)
+            XCTAssertLessThan(bytes[top+2], 30)
+            XCTAssertEqual(Double(bytes[bottom+2]), 255 * Double(count) / Double(frames-1), accuracy:12)
+            count += 1
+        }
+        XCTAssertEqual(reader.status,.completed)
+        XCTAssertEqual(count,frames)
+    }
+
+    func testCancellingCardMovieRemovesPartialFiles() async throws {
+        let folder = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:folder, withIntermediateDirectories:true)
+        defer { try? FileManager.default.removeItem(at:folder) }
+        let task = Task.detached {
+            try await RideCardMovie.export(to:folder.appendingPathComponent("Ride.mp4"),
+                                           width:320, height:400, frames:15, fps:30) { context, progress in
+                context.fill(CGRect(x:0,y:0,width:320,height:400))
+                if progress > 0.2 { withUnsafeCurrentTask { $0?.cancel() } }
+            }
+        }
+        do {
+            try await task.value
+            XCTFail("Cancelled movie was published")
+        } catch is CancellationError {}
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath:folder.path),[])
     }
 }

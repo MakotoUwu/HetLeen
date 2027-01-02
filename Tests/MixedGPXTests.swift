@@ -51,6 +51,17 @@ final class MixedGPXTests: XCTestCase {
         XCTAssertEqual(copy.stops.map(\.meters), Track.loop.stops.map(\.meters))
     }
 
+    func testSharedWalkingStopKeepsItsActivityWhenReopened() throws {
+        let trip = try Trip.fromGPX(document(ride + walk),title:"Saturday")
+        let stop = trip.stops[1]
+        let path = try XCTUnwrap(stop.walk)
+        let exported = path.gpx(title:stop.title,walking:true)
+        XCTAssertEqual(try GPX.readWalking(exported).segments,path.segments)
+        XCTAssertThrowsError(try Trip.fromGPX(exported,title:stop.title)) {
+            XCTAssertEqual($0 as? MixedGPXIssue,.walkOnly)
+        }
+    }
+
     func testTypedRouteAndTrackKeepBothActivitiesWithoutDuplicatingTheRide() throws {
         let rideRoute = """
             <rte><type>cycling</type><rtept lat="51" lon="3"/><rtept lat="51.01" lon="3"/></rte>
