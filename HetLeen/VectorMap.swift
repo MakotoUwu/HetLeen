@@ -88,6 +88,9 @@ struct VectorMap: UIViewRepresentable {
     let ride: Ride
     let style: VectorStyle
     var showSights = true
+    let dial: NorthDial
+    let wantsPhone: Bool
+    let showsCourse: Bool
     var mode: ViewMode
     var pitch: Double
     var autoZoom: Bool
@@ -118,6 +121,7 @@ struct VectorMap: UIViewRepresentable {
     // changing a single map input. Keep these ticks away from the renderer.
     func hasSameScene(as other:VectorMap) -> Bool {
         ride === other.ride && reset == other.reset && routeRevision == other.routeRevision && walkStopID == other.walkStopID &&
+        wantsPhone == other.wantsPhone && showsCourse == other.showsCourse &&
         showSights == other.showSights && showTrails == other.showTrails && reduceMotion == other.reduceMotion && destination == other.destination &&
         trailVersion == other.trailVersion && saver == other.saver && rejoinRevision == other.rejoinRevision &&
         browsing == other.browsing && walking == other.walking && style == other.style && zoom == other.zoom &&
@@ -130,8 +134,9 @@ struct VectorMap: UIViewRepresentable {
     func updateUIView(_ view: Atlas, context:Context) {
         // Keep the last rendered configuration while hidden. On foreground
         // refresh() compares it with the newest fix and catches up once.
-        guard phase == .active, ride.tab == 0 else { return }
-        view.refresh(self)
+        let visible = phase == .active && ride.tab == 0
+        if visible { view.refresh(self) }
+        view.setCompassActive(visible && wantsPhone && ride.panel == nil && ride.finishedRide == nil)
     }
     static func dismantleUIView(_ view: Atlas, coordinator: ()) { view.close() }
 }
@@ -158,6 +163,10 @@ struct VectorMap: UIViewRepresentable {
     private var heritage: [(Geo,UIButton)] = []
     private var arrivalLabels: [(index:Int,pin:UIButton,label:UILabel)] = []
     private let dot = UIImageView()
+    private let fan = BearingFan()
+    private let compass = PhoneBearing()
+    private var compassActive = false
+    private let arrow = UIImage(systemName:"location.north.fill",withConfiguration:UIImage.SymbolConfiguration(pointSize:16,weight:.bold))
     private let arrows = CAShapeLayer()
     private var anchors = ArrowCache()
     private var isTilting = false
@@ -189,7 +198,10 @@ struct VectorMap: UIViewRepresentable {
         map.isPitchEnabled = !state.locked
         map.isScrollEnabled = !state.locked
         map.isZoomEnabled = !state.locked
-        map.isRotateEnabled = false
+        map.isRotateEnabled = !state.locked
+        map.toleranceForSnappingToNorth = 3
+        state.dial.map = map
+        state.dial.reduceMotion = state.reduceMotion
         addSubview(map)
         clipsToBounds = true
         arrows.fillColor = UIColor.clear.cgColor
@@ -199,7 +211,9 @@ struct VectorMap: UIViewRepresentable {
         arrows.lineCap = .round
         layer.addSublayer(arrows)
         dot.frame.size = CGSize(width:32,height:32)
-        dot.image = UIImage(systemName:"location.north.fill",withConfiguration:UIImage.SymbolConfiguration(pointSize:16,weight:.bold))
+        dot.image = arrow
+        addSubview(fan)
+        compass.changed = { [weak self] in self?.pointIndicator(sensorChange:true) }
         dot.backgroundColor = .systemBlue; dot.tintColor = .white; dot.layer.cornerRadius = 16
         dot.layer.borderColor = UIColor.white.cgColor; dot.layer.borderWidth = 3
         dot.contentMode = .center; dot.layer.shadowOpacity = 0.23; dot.layer.shadowRadius = 3
@@ -225,7 +239,19 @@ struct VectorMap: UIViewRepresentable {
         }
         return Track.loop.points[0]
     }
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        compass.setActive(window != nil && compassActive)
+    }
+    func setCompassActive(_ active:Bool) {
+        guard compassActive != active else { return }
+        compassActive = active
+        compass.setActive(active && window != nil)
+    }
     func close() {
+        compass.changed = nil
+        setCompassActive(false)
+        config.dial.map = nil
         cameraMove = nil
         map.delegate = nil
         for file in files { try? FileManager.default.removeItem(at:file) }
@@ -268,6 +294,8 @@ struct VectorMap: UIViewRepresentable {
             map.preferredFramesPerSecond = next.saver && !next.walking ? .lowPower : .default
             map.prefetchesTiles = !next.saver || next.walking
         }
+        next.dial.reduceMotion = next.reduceMotion
+        if map.isRotateEnabled == next.locked { map.isRotateEnabled = !next.locked }
         if map.isPitchEnabled == next.locked { map.isPitchEnabled = !next.locked }
         if map.isScrollEnabled == next.locked { map.isScrollEnabled = !next.locked }
         if map.isZoomEnabled == next.locked { map.isZoomEnabled = !next.locked }
@@ -375,12 +403,18 @@ struct VectorMap: UIViewRepresentable {
         ride.message = t("Offline map error","Помилка офлайн-карти") + " · " + error.localizedDescription
     }
     func mapView(_ mapView: MLNMapView, regionWillChangeWith reason:MLNCameraChangeReason, animated:Bool) {
-        if !reason.intersection([.gestureTilt,.gesturePan,.gesturePinch,.gestureZoomIn,.gestureZoomOut,.gestureOneFingerZoom]).isEmpty {
+        if !reason.intersection([.gestureTilt,.gestureRotate,.gesturePan,.gesturePinch,.gestureZoomIn,.gestureZoomOut,.gestureOneFingerZoom]).isEmpty {
             cameraMove = nil
         }
         if reason.contains(.gestureTilt) { isTilting = true }
-        if !isTilting && config.following && !reason.intersection([.gesturePan,.gesturePinch,.gestureZoomIn,.gestureZoomOut,.gestureOneFingerZoom]).isEmpty {
-            Task { @MainActor in self.ride.follow = false }
+        let freeGesture = reason.contains(.gestureRotate) || (!isTilting &&
+            !reason.intersection([.gesturePan,.gesturePinch,.gestureZoomIn,.gestureZoomOut,.gestureOneFingerZoom]).isEmpty)
+        if freeGesture && config.following && !config.locked {
+            let reset = config.reset
+            Task { @MainActor [weak self] in
+                guard let self, self.config.reset == reset else { return }
+                self.ride.follow = false
+            }
         }
     }
     func mapViewRegionIsChanging(_ mapView: MLNMapView) { project() }
@@ -782,6 +816,39 @@ struct VectorMap: UIViewRepresentable {
         }
     }
 
+    // Project a short ray through the camera, so the cone also points along
+    // the right street when the map is tilted or the rider is off-centre.
+    private func relativeAngle(_ degrees:Double, at p:Geo) -> CGFloat {
+        let a = degrees * .pi / 180
+        let target = Geo(p.lat + cos(a)*12/111195,
+                         p.lon + sin(a)*12/(111195*max(0.01,cos(p.lat * .pi / 180))))
+        return Bearing.angle(from:dot.center,toward:map.convert(target.cl,toPointTo:map),
+                             fallback:Bearing.difference(degrees,map.direction))
+    }
+
+    private func pointIndicator(sensorChange:Bool = false) {
+        guard !dot.isHidden, let point = config.position else { fan.isHidden = true; return }
+        let phone = config.wantsPhone ? compass.degrees : nil
+        let hasArrow = config.showsCourse || phone != nil
+        if (dot.image != nil) != hasArrow { dot.image = hasArrow ? arrow : nil }
+        let animate = sensorChange && !fan.isHidden && !config.reduceMotion
+        fan.isHidden = phone == nil
+        if let phone {
+            fan.center = dot.center
+            let turn = CGAffineTransform(rotationAngle:relativeAngle(phone,at:point))
+            let update = {
+                self.fan.transform = turn
+                if !self.config.showsCourse { self.dot.transform = turn }
+            }
+            if animate {
+                UIView.animate(withDuration:0.14,delay:0,options:[.beginFromCurrentState,.curveLinear,.allowUserInteraction],animations:update)
+            } else { update() }
+        }
+        if config.showsCourse {
+            dot.transform = CGAffineTransform(rotationAngle:relativeAngle(config.heading,at:point))
+        } else if phone == nil { dot.transform = .identity }
+    }
+
     private func project() {
         guard bounds.width>10, bounds.height>10 else { return }
         // Only the map animates. Projected pins and the rider must stay glued
@@ -805,8 +872,9 @@ struct VectorMap: UIViewRepresentable {
         }
         if let pos = config.position.map(screen), box.contains(pos) {
             dot.isHidden = false; dot.center = pos
-            dot.transform = CGAffineTransform(rotationAngle:(config.heading-map.direction)*Double.pi/180)
         } else { dot.isHidden = true }
+        pointIndicator()
+        config.dial.update()
         // Reserve every marker first. Drop the time before hiding a tappable
         // stop or covering the rider. No text layout in the camera callbacks.
         if !arrivalLabels.isEmpty {

@@ -3,6 +3,30 @@ import UIKit
 @testable import HetLeen
 
 final class MapTests: XCTestCase {
+    func testPhoneDirectionIsSeparateFromCourse() {
+        XCTAssertEqual(Bearing.validHeading(trueNorth:359,magnetic:2,accuracy:14,age:1),359)
+        XCTAssertEqual(Bearing.validHeading(trueNorth:-1,magnetic:2,accuracy:14,age:1),2)
+        XCTAssertNil(Bearing.validHeading(trueNorth:-1,magnetic:-1,accuracy:14,age:1))
+        XCTAssertNil(Bearing.validHeading(trueNorth:37,magnetic:33,accuracy:-1,age:1))
+        XCTAssertNil(Bearing.validHeading(trueNorth:12,magnetic:10,accuracy:61,age:1))
+        XCTAssertNil(Bearing.validHeading(trueNorth:12,magnetic:10,accuracy:2,age:60))
+        XCTAssertEqual(Bearing.difference(1,359),2)
+        XCTAssertEqual(Bearing.difference(359,1),-2)
+        XCTAssertTrue(Bearing.needsHeading(realPosition:true,following:false,walking:false,moving:true))
+        XCTAssertTrue(Bearing.needsHeading(realPosition:true,following:true,walking:false,moving:false))
+        XCTAssertTrue(Bearing.needsHeading(realPosition:true,following:true,walking:true,moving:true))
+        XCTAssertFalse(Bearing.needsHeading(realPosition:true,following:true,walking:false,moving:true))
+        XCTAssertFalse(Bearing.needsHeading(realPosition:false,following:false,walking:false,moving:false))
+    }
+
+    func testDirectionInRotatedAndTiltedViews() {
+        let dot = CGPoint(x:55,y:97)
+        XCTAssertEqual(Bearing.angle(from:dot,toward:CGPoint(x:55,y:90),fallback:90),0,accuracy:0.001)
+        XCTAssertEqual(Bearing.angle(from:dot,toward:CGPoint(x:65,y:97),fallback:0),.pi/2,accuracy:0.001)
+        XCTAssertEqual(Bearing.angle(from:dot,toward:CGPoint(x:45,y:87),fallback:0),-.pi/4,accuracy:0.001)
+        XCTAssertEqual(Bearing.angle(from:dot,toward:dot,fallback:-45),-.pi/4,accuracy:0.001)
+    }
+
     @MainActor func testLandmarksAreOfflineAndIndependentOfTimedJunctions() throws {
         let route = Track.loop
         let area = try XCTUnwrap(MapPack.all().first { $0.name == "Eeklo" })

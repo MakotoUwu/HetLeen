@@ -5,6 +5,15 @@ import XCTest
     private func press(_ id: String) {
         let b = app.buttons[id].firstMatch
         if !b.exists { XCTAssertTrue(b.waitForExistence(timeout:8), id) }
+        if id == "preview" {
+            // The panel slides up across the tab bar after opening a route.
+            // A coordinate tap too early can open Highlights instead.
+            let tabBar = app.tabBars.firstMatch
+            let ready = XCTNSPredicateExpectation(predicate:NSPredicate { _,_ in
+                MainActor.assumeIsolated { b.isHittable && (!tabBar.exists || b.frame.maxY < tabBar.frame.minY) }
+            },object:b)
+            XCTAssertEqual(XCTWaiter.wait(for:[ready],timeout:6),.completed)
+        }
         b.tap()
     }
     private func capture(_ name:String) {
@@ -46,6 +55,38 @@ import XCTest
         toggleSights(to:"1")
         XCTAssertTrue(marker.waitForExistence(timeout:6))
         XCTAssertTrue(app.buttons["startRide"].exists)
+    }
+    func testRotateExploreAndResetNorth() {
+        app.launchArguments = ["-AppleLanguages","(en)","-isolatedTrips","-suggestRide","YES","-locked","NO"]
+        app.launch()
+        let dial = app.buttons["resetNorth"].firstMatch
+        XCTAssertTrue(dial.waitForExistence(timeout:12))
+        XCTAssertEqual(dial.value as? String,"0°")
+        app.rotate(.pi/3,withVelocity:2)
+        let turned = XCTNSPredicateExpectation(predicate:NSPredicate(format:"value != %@", "0°"),object:dial)
+        XCTAssertEqual(XCTWaiter.wait(for:[turned],timeout:6),.completed)
+        press("resetNorth")
+        let north = XCTNSPredicateExpectation(predicate:NSPredicate(format:"value == %@", "0°"),object:dial)
+        XCTAssertEqual(XCTWaiter.wait(for:[north],timeout:6),.completed)
+        press("openSuggestion")
+        press("preview")
+        XCTAssertTrue(app.buttons["pause"].waitForExistence(timeout:6))
+        XCTAssertFalse(dial.exists)
+        app.rotate(-.pi/3,withVelocity:-2)
+        XCTAssertTrue(dial.waitForExistence(timeout:6))
+        XCTAssertTrue(app.buttons["pause"].exists)
+        press("locate")
+        XCTAssertTrue(dial.waitForNonExistence(timeout:6))
+        XCTAssertTrue(app.buttons["pause"].exists)
+        press("end")
+    }
+    func testLockedMapIgnoresTwist() {
+        app.launchArguments = ["-AppleLanguages","(en)","-isolatedTrips","-locked","YES"]
+        app.launch()
+        let dial = app.buttons["resetNorth"].firstMatch
+        XCTAssertTrue(app.buttons["unlockMap"].waitForExistence(timeout:12))
+        app.rotate(.pi/3,withVelocity:2)
+        XCTAssertEqual(dial.value as? String,"0°")
     }
     func testBrowseAndInspect() {
         app.launchArguments = ["-AppleLanguages","(en)","-isolatedTrips","-suggestRide","YES"]

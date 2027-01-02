@@ -12,6 +12,7 @@ struct RideMap: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let segmentWidth: CGFloat = 86
     @State private var zoom = 0
+    @State private var dial = NorthDial()
     @State private var browsingTilt = false
     var mode: ViewMode {
         if ride.follow && !ride.walkMap { return viewMode }
@@ -22,7 +23,10 @@ struct RideMap: View {
         GeometryReader { reader in
             ZStack {
                 VectorMap(ride:ride,
-                    style:layers.style,showSights:layers.showSights,
+                    style:layers.style,showSights:layers.showSights,dial:dial,
+                    wantsPhone:Bearing.needsHeading(realPosition:!ride.previewing && ride.actualPosition != nil && !ride.denied,
+                                                    following:ride.follow,walking:ride.walkMap,moving:ride.movingCourse),
+                    showsCourse:ride.previewing || ride.movingCourse,
                     mode:mode, pitch:pitch,autoZoom:autoZoom,locked:locked,zoom:zoom,reset:ride.resetMap,
                     browsing:ride.browsing,walking:ride.walkMap,showTrails:layers.trails || ride.walkMap,
                     reduceMotion:reduceMotion,progress:ride.progress,position:ride.actualPosition,heading:ride.direction,
@@ -138,7 +142,9 @@ struct RideMap: View {
             HStack(alignment:.bottom) {
                 VStack(alignment:.leading,spacing:10) {
                     if !ride.browsing && !(ride.active && ride.walkMap) { settings }
-                    if ride.active && !ride.walkMap {
+                    if !ride.follow {
+                        NorthButton(dial:dial).frame(width:46,height:46)
+                    } else if ride.active && !ride.walkMap {
                         Button { ride.northUp.toggle() } label: {
                             Disk(symbol:"location.north.fill",label:t("North up","Північ вгорі"),selected:ride.northUp)
                                 .rotationEffect(.degrees(ride.northUp ? 0 : -ride.direction))

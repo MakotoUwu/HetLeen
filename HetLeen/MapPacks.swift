@@ -179,7 +179,7 @@ struct MapOptions: View {
                 }.pickerStyle(.segmented)
                 Toggle(t("Lock map gestures","Заблокувати жести"),isOn:$locked).accessibilityIdentifier("lockMap")
             } footer: {
-                Text(t("Slide two fingers up or down to tilt the map.","Проведіть двома пальцями вгору чи вниз для нахилу карти."))
+                Text(t("Twist two fingers to rotate. Slide them up or down to tilt. Tap the compass to face north.","Поверни два пальці, щоб обернути карту. Проведи ними вгору або вниз для нахилу. Торкнися компаса, щоб повернути північ угору."))
             }
             Section(t("Layers","Шари")) {
                 Toggle(t("Cycle highways · F routes","Веломагістралі · F"),isOn:$highways).accessibilityIdentifier("highways")

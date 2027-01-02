@@ -2,7 +2,7 @@
 
 # Het Leen
 
-**[Download the iPhone app · v1.6.1](https://github.com/MakotoUwu/HetLeen/releases/download/v1.6.1/HetLeen-1.6.1-unsigned.ipa)** &nbsp; · &nbsp; [Install with Sideloadly](docs/releases/1.6.1.md) &nbsp; · &nbsp; [Release and checksum](https://github.com/MakotoUwu/HetLeen/releases/tag/v1.6.1)
+**[Download the iPhone app · v1.6.2](https://github.com/MakotoUwu/HetLeen/releases/download/v1.6.2/HetLeen-1.6.2-unsigned.ipa)** &nbsp; · &nbsp; [Install with Sideloadly](docs/releases/1.6.2.md) &nbsp; · &nbsp; [Release and checksum](https://github.com/MakotoUwu/HetLeen/releases/tag/v1.6.2)
 
 Requires iOS 18 or later. Sign the unsigned IPA with your Apple Account on a Mac or Windows PC. A free account needs a refresh every seven days. You can skip Xcode when using [Sideloadly](https://sideloadly.io/faq).
 
@@ -15,6 +15,12 @@ The built-in guide pairs a **23.4 km cycling loop** in East Flanders with a **1.
 ![Three iPhone screens showing the riding view, a photo guide to Beirtjesbrug and the purple walking route through the forest.](docs/images/views.jpg)
 
 **Watch version 1.6** &nbsp; [See cycling routes underneath the line](docs/demos/1.6/Atlas.mp4) &nbsp; · &nbsp; [Live arrivals](docs/demos/1.6/Arrivals.mp4) &nbsp; · &nbsp; [Recap and photo journal](docs/demos/1.6/Recap.mp4) &nbsp; · &nbsp; [All demos](docs/demos/README.md)
+
+## Which way am I facing?
+
+Twist two fingers on the main map to look around. Slide them vertically to change the tilt. The compass needle points north. Tap it to put north at the top without moving the centre, or use the location button to follow your ride again. If the map is locked, tap the padlock first.
+
+The blue fan shows the direction of the top edge of your phone while exploring, walking or stopped. The arrow follows your travel direction while cycling. The fan needs a real location and a reliable compass reading. It hides when the sensor is unavailable. The compass stops when you leave the map or lock the screen, independently of GPS recording.
 
 ## Landmarks along the loop
 

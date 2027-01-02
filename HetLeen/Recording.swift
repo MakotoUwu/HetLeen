@@ -329,6 +329,10 @@ private final class DraftWriter: Sendable {
     var workout = Workout()
     var position: Geo?
     var heading = 0.0
+    var movingCourse: Bool {
+        mode == .live && !autoStopped && !stale && speed > 3.6 && hasCourse
+    }
+    private var hasCourse = false
     var speed = 0.0
     var accuracy = -1.0
     var deviation = 0.0
@@ -1025,7 +1029,8 @@ private final class DraftWriter: Sendable {
         position = point
         outsideMap = trip == nil && (!(51.099...51.217).contains(point.lat) || !(3.515...3.68).contains(point.lon))
         accuracy = fix.horizontalAccuracy
-        if (0...360).contains(fix.course) && fix.speed > 1 {
+        hasCourse = (0..<360).contains(fix.course) && fix.speed > 1
+        if hasCourse {
             let delta = (fix.course-heading+540).truncatingRemainder(dividingBy:360)-180
             heading = (heading + delta * (workout.samples.isEmpty ? 1 : 0.52) + 360).truncatingRemainder(dividingBy:360)
         }
