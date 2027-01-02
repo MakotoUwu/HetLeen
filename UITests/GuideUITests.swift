@@ -14,6 +14,39 @@ import XCTest
         add(a)
     }
     override func setUpWithError() throws { continueAfterFailure = false }
+    func testLandmarksFromHighlightsAndMap() {
+        app.launchArguments = ["-AppleLanguages","(en)","-isolatedTrips","-suggestRide","YES"]
+        app.launch()
+        XCTAssertTrue(app.tabBars.buttons["Highlights"].waitForExistence(timeout:15))
+        app.tabBars.buttons["Highlights"].tap()
+        press("alongLoop")
+        press("sightRow-33243")
+        press("showSight")
+        let marker = app.buttons["sight-33243"].firstMatch
+        XCTAssertTrue(marker.waitForExistence(timeout:12))
+        marker.tap()
+        XCTAssertTrue(app.staticTexts["Daasdonk 1 · Waarschoot"].waitForExistence(timeout:6))
+        press("closeSheet")
+        press("layers")
+        func toggleSights(to target:String) {
+            let matches = app.switches.matching(identifier:"heritagePins")
+            let control = matches.firstMatch
+            XCTAssertTrue(control.waitForExistence(timeout:6))
+            if !control.isHittable { app.swipeUp() }
+            let toggle = matches.allElementsBoundByIndex.min { $0.frame.width < $1.frame.width } ?? control
+            toggle.coordinate(withNormalizedOffset:CGVector(dx:1,dy:0.5))
+                .withOffset(CGVector(dx:toggle.frame.width > 110 ? -44 : -25,dy:0)).tap()
+            let changed = XCTNSPredicateExpectation(predicate:NSPredicate(format:"value == %@",target),object:control)
+            XCTAssertEqual(XCTWaiter.wait(for:[changed],timeout:5),.completed)
+            press("closeSheet")
+        }
+        toggleSights(to:"0")
+        XCTAssertTrue(marker.waitForNonExistence(timeout:6))
+        press("layers")
+        toggleSights(to:"1")
+        XCTAssertTrue(marker.waitForExistence(timeout:6))
+        XCTAssertTrue(app.buttons["startRide"].exists)
+    }
     func testBrowseAndInspect() {
         app.launchArguments = ["-AppleLanguages","(en)","-isolatedTrips","-suggestRide","YES"]
         app.launch()

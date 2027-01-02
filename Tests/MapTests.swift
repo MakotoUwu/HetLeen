@@ -1,7 +1,34 @@
 import XCTest
+import UIKit
 @testable import HetLeen
 
 final class MapTests: XCTestCase {
+    @MainActor func testLandmarksAreOfflineAndIndependentOfTimedJunctions() throws {
+        let route = Track.loop
+        let area = try XCTUnwrap(MapPack.all().first { $0.name == "Eeklo" })
+        let sites = RouteSight.all
+        XCTAssertEqual(sites.count,9)
+        XCTAssertEqual(Set(sites.map(\.id)).count,sites.count)
+        XCTAssertEqual(sites.map { $0.nearest.meters },sites.map { $0.nearest.meters }.sorted())
+        for site in sites {
+            XCTAssertTrue(area.contains(site.point))
+            XCTAssertNotNil(UIImage(systemName:site.kind.icon),site.kind.icon)
+            XCTAssertLessThan(site.nearest.offset,1150)
+            XCTAssertEqual(site.source.host,"inventaris.onroerenderfgoed.be")
+            XCTAssertFalse(site.tip.isEmpty || site.story.isEmpty)
+        }
+        let mill = try XCTUnwrap(sites.first { $0.id == 33243 })
+        XCTAssertEqual(mill.nearest.offset,37,accuracy:3)
+        XCTAssertEqual(route.stops.map(\.number),[98,62,88,5,11,60,24,13,9,59,56,54,57,58,98])
+        let ride = Ride(testFile:URL.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let before = ride.schedule.finish
+        ride.showOnMap(mill.point)
+        XCTAssertEqual(ride.focusPoint,mill.point)
+        XCTAssertEqual(ride.schedule.finish,before)
+        XCTAssertNil(ride.trip)
+        XCTAssertFalse(ride.walkMap)
+    }
+
     func testCyclingTintLeavesTheRoadVisibleAcrossThemesAndProgress() {
         for theme in MapTheme.allCases {
             let body = CyclingStroke(.center,theme:theme)

@@ -110,9 +110,13 @@ struct Workout: Codable, Sendable, Equatable {
 }
 
 enum Panel: Identifiable, Equatable {
+    case sights, sight(RouteSight)
     case checkpoint(Int), settings, park, plan, lunch, rental, detail, sources, gps
     case landmark(ParkLandmark), tripStop(Int), parking, maps, meetup, guidanceOptions, nearby
-    var id: String { String(describing: self) }
+    var id: String {
+        if case .sight(let sight) = self { return "sight-\(sight.id)" }
+        return String(describing:self)
+    }
 }
 
 // Save route geometry and photos once at selection time. Recovery writes

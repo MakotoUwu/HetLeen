@@ -133,6 +133,7 @@ struct MapLayerSettings: DynamicProperty {
     @AppStorage("surfaces") var surfaces: Bool?
     @AppStorage("trails") var trails = false
     @AppStorage("amenities") var amenities = true
+    @AppStorage("heritagePins") var showSights = true
     @AppStorage("packVersion") var version = 0
 
     var style: VectorStyle {
@@ -150,6 +151,7 @@ struct MapOptions: View {
     @AppStorage("surfaces") var surfaces: Bool?
     @AppStorage("trails") var trails = false
     @AppStorage("amenities") var amenities = true
+    @AppStorage("heritagePins") var showSights = true
     @AppStorage("locked") var locked = false
     var body: some View {
         Form {
@@ -187,6 +189,10 @@ struct MapOptions: View {
                     .accessibilityIdentifier("roadSurfaces")
                 Toggle(t("Walking network","Пішохідна мережа"),isOn:$trails)
                 Toggle(t("Water, cafés & services","Вода, кафе й сервіси"),isOn:$amenities)
+                if ride.trip == nil {
+                    Toggle(t("Het Leen landmarks","Пам’ятки Het Leen"),isOn:$showSights)
+                        .accessibilityIdentifier("heritagePins")
+                }
             }
             Section {
                 NavigationLink { PacksView() } label: { Label(t("Offline maps","Офлайн-карти"),systemImage:"arrow.down.circle") }

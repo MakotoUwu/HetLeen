@@ -186,6 +186,18 @@ struct Highlights: View {
                 LazyVStack(alignment:.leading,spacing:20) {
                     Text(t("Photo ideas and stops along the loop. The photos show the surrounding area in different seasons.","Фотозупинки на кільці. Знімки показують місцевість у різні пори року."))
                         .font(.subheadline).foregroundStyle(.secondary)
+                    Button { ride.panel = .sights } label: {
+                        HStack(spacing:12) {
+                            SightBadge(kind:.church)
+                            VStack(alignment:.leading,spacing:3) {
+                                Text(t("Along the loop","Поруч із маршрутом")).font(.headline)
+                                Text(t("Churches, mills and memorials","Храми, млини й меморіали"))
+                                    .font(.subheadline).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Image(systemName:"chevron.right").font(.caption.bold()).foregroundStyle(.secondary)
+                        }.padding(14).background(Color.primary.opacity(0.05),in:RoundedRectangle(cornerRadius:20))
+                    }.buttonStyle(.plain).accessibilityIdentifier("alongLoop")
                     ForEach(Checkpoint.highlights,id:\.self) { i in
                         let s = Track.loop.stops[i]
                         Button { ride.panel = .checkpoint(i) } label:{

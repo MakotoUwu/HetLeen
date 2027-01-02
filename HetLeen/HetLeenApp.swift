@@ -67,6 +67,9 @@ struct Home: View {
                     switch panel {
                     case .tripStop(let i): TripStopView(index:i)
                     case .parking: ParkingView()
+                    case .sights: SightsList()
+                    case .sight(let sight):
+                        SightDetail(sight:sight).presentationDetents([.height(530),.large])
                     case .nearby: ExploreNearby()
                     case .maps: MapOptions()
                     case .meetup: MeetupView()

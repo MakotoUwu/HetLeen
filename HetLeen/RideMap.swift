@@ -22,7 +22,7 @@ struct RideMap: View {
         GeometryReader { reader in
             ZStack {
                 VectorMap(ride:ride,
-                    style:layers.style,
+                    style:layers.style,showSights:layers.showSights,
                     mode:mode, pitch:pitch,autoZoom:autoZoom,locked:locked,zoom:zoom,reset:ride.resetMap,
                     browsing:ride.browsing,walking:ride.walkMap,showTrails:layers.trails || ride.walkMap,
                     reduceMotion:reduceMotion,progress:ride.progress,position:ride.actualPosition,heading:ride.direction,

@@ -87,6 +87,7 @@ struct VectorMap: UIViewRepresentable {
     @Environment(\.scenePhase) private var phase
     let ride: Ride
     let style: VectorStyle
+    var showSights = true
     var mode: ViewMode
     var pitch: Double
     var autoZoom: Bool
@@ -117,7 +118,7 @@ struct VectorMap: UIViewRepresentable {
     // changing a single map input. Keep these ticks away from the renderer.
     func hasSameScene(as other:VectorMap) -> Bool {
         ride === other.ride && reset == other.reset && routeRevision == other.routeRevision && walkStopID == other.walkStopID &&
-        showTrails == other.showTrails && reduceMotion == other.reduceMotion && destination == other.destination &&
+        showSights == other.showSights && showTrails == other.showTrails && reduceMotion == other.reduceMotion && destination == other.destination &&
         trailVersion == other.trailVersion && saver == other.saver && rejoinRevision == other.rejoinRevision &&
         browsing == other.browsing && walking == other.walking && style == other.style && zoom == other.zoom &&
         following == other.following && position == other.position && progress == other.progress &&
@@ -154,6 +155,7 @@ struct VectorMap: UIViewRepresentable {
     private typealias Pin = (Geo,UIButton,CGPoint)
     private var buttons: [Pin] = []
     private var ridePins: [Pin] = []
+    private var heritage: [(Geo,UIButton)] = []
     private var arrivalLabels: [(index:Int,pin:UIButton,label:UILabel)] = []
     private let dot = UIImageView()
     private let arrows = CAShapeLayer()
@@ -207,6 +209,7 @@ struct VectorMap: UIViewRepresentable {
         outside.layer.cornerRadius = 7; outside.clipsToBounds = true
         addSubview(outside)
         rebuildButtons()
+        rebuildSights()
     }
     required init?(coder:NSCoder) { fatalError() }
     private func updateCoverageLabel() {
@@ -292,6 +295,7 @@ struct VectorMap: UIViewRepresentable {
         if old.routeRevision != next.routeRevision || next.visited != old.visited || next.browsing || timingChanged {
             ridePins.removeAll()
         }
+        if old.showSights != next.showSights || geometry { rebuildSights() }
         if geometry || destinationChanged || next.visited != old.visited || next.parking != old.parking || timingChanged {
             rebuildButtons()
         } else if old.arrivals != next.arrivals { updateArrivalLabels() }
@@ -657,6 +661,39 @@ struct VectorMap: UIViewRepresentable {
         insertSubview(b,belowSubview:dot)
         buttons.append((point,b,offset))
     }
+    // Project optional landmarks last so they never displace navigation pins or ETAs.
+    private func rebuildSights() {
+        for (_,button) in heritage { button.removeFromSuperview() }
+        heritage.removeAll(keepingCapacity:true)
+        guard config.showSights, !config.browsing, ride.trip == nil else { return }
+        let symbol = UIImage.SymbolConfiguration(pointSize:15,weight:.semibold)
+        for sight in RouteSight.all {
+            let button = UIButton(type:.custom)
+            button.bounds.size = CGSize(width:44,height:44)
+            let mark = UIImageView(frame:CGRect(x:6,y:6,width:32,height:32))
+            mark.contentMode = .center
+            mark.image = UIImage(systemName:sight.kind.icon,withConfiguration:symbol)
+            mark.tintColor = .white
+            mark.backgroundColor = UIColor(sight.kind.tint)
+            mark.layer.cornerRadius = 11
+            mark.layer.cornerCurve = .continuous
+            mark.layer.borderWidth = 2
+            mark.layer.borderColor = UIColor.white.cgColor
+            mark.layer.shadowOpacity = 0.15
+            mark.layer.shadowRadius = 2
+            mark.layer.shadowOffset = .init(width:0,height:1)
+            mark.layer.shadowPath = UIBezierPath(roundedRect:mark.bounds,cornerRadius:11).cgPath
+            button.addSubview(mark)
+            button.accessibilityIdentifier = "sight-\(sight.id)"
+            button.accessibilityLabel = sight.title
+            button.accessibilityValue = sight.location
+            button.addAction(UIAction { [weak self] _ in self?.ride.panel = .sight(sight) },for:.touchUpInside)
+            button.isHidden = true
+            insertSubview(button,belowSubview:dot)
+            heritage.append((sight.point,button))
+        }
+    }
+
     private func rebuildButtons() {
         for item in arrivalLabels { item.label.removeFromSuperview() }
         arrivalLabels.removeAll(keepingCapacity:true)
@@ -790,6 +827,24 @@ struct VectorMap: UIViewRepresentable {
                     }
                 }
                 if label.isHidden == visible { label.isHidden = !visible }
+            }
+        }
+        if !heritage.isEmpty {
+            let window = map.visibleCoordinateBounds
+            for (point,button) in heritage {
+                if window.sw.longitude < window.ne.longitude &&
+                    (point.lon < window.sw.longitude || point.lon > window.ne.longitude ||
+                     point.lat < window.sw.latitude || point.lat > window.ne.latitude) {
+                    button.isHidden = true
+                    continue
+                }
+                let xy = screen(point)
+                guard xy.x.isFinite, xy.y.isFinite, bounds.contains(xy) else { button.isHidden = true; continue }
+                if button.center != xy { button.center = xy }
+                let frame = button.frame
+                let hidden = (!dot.isHidden && dot.frame.intersects(frame)) || used.contains { $0.intersects(frame) }
+                if button.isHidden != hidden { button.isHidden = hidden }
+                if !hidden { used.append(frame) }
             }
         }
         let center = map.centerCoordinate

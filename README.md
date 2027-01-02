@@ -2,7 +2,7 @@
 
 # Het Leen
 
-**[Download the iPhone app · v1.6](https://github.com/MakotoUwu/HetLeen/releases/download/v1.6/HetLeen-1.6-unsigned.ipa)** &nbsp; · &nbsp; [Install with Sideloadly](docs/releases/1.6.md) &nbsp; · &nbsp; [Release and checksum](https://github.com/MakotoUwu/HetLeen/releases/tag/v1.6)
+**[Download the iPhone app · v1.6.1](https://github.com/MakotoUwu/HetLeen/releases/download/v1.6.1/HetLeen-1.6.1-unsigned.ipa)** &nbsp; · &nbsp; [Install with Sideloadly](docs/releases/1.6.1.md) &nbsp; · &nbsp; [Release and checksum](https://github.com/MakotoUwu/HetLeen/releases/tag/v1.6.1)
 
 Requires iOS 18 or later. Sign the unsigned IPA with your Apple Account on a Mac or Windows PC. A free account needs a refresh every seven days. You can skip Xcode when using [Sideloadly](https://sideloadly.io/faq).
 
@@ -15,6 +15,12 @@ The built-in guide pairs a **23.4 km cycling loop** in East Flanders with a **1.
 ![Three iPhone screens showing the riding view, a photo guide to Beirtjesbrug and the purple walking route through the forest.](docs/images/views.jpg)
 
 **Watch version 1.6** &nbsp; [See cycling routes underneath the line](docs/demos/1.6/Atlas.mp4) &nbsp; · &nbsp; [Live arrivals](docs/demos/1.6/Arrivals.mp4) &nbsp; · &nbsp; [Recap and photo journal](docs/demos/1.6/Recap.mp4) &nbsp; · &nbsp; [All demos](docs/demos/README.md)
+
+## Landmarks along the loop
+
+On the Het Leen route, tap a square marker or open **Highlights → Along the loop**. The nine cards cover places such as the Bauwens mill near Daasdonk, the Sint-Maurus church in Beke and the Waarschoot memorial. Each includes a detail to look for and a link to the [Flemish heritage inventory](SOURCES.md#landmarks). Text and pins work offline. Links require internet access.
+
+Distances show the straight-line separation between the site and the nearest point on the GPX. Reaching a site on public roads may take longer. These are optional places to explore and never modify your plan or ETAs. Zoom in if a marker would cover your route pins. To hide these icons, turn off **Map & layers → Het Leen landmarks**.
 
 ## One recording for the day
 

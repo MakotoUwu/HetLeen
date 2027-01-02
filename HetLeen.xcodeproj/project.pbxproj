@@ -13,6 +13,7 @@
 		1888DA22FC482102F86B200F /* Discovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5A98E45FD541C7CF6B2DD5C /* Discovery.swift */; };
 		198E03EF3AFC44CE18ED68D4 /* VectorStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA13E84AD52E20D38BA95471 /* VectorStyle.swift */; };
 		1AB48EE88B78268DCC139E8B /* RideBreaks.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3D0AD9AA71486E41BC63AF3 /* RideBreaks.swift */; };
+		204BA2EAEC87996AF4EFA8CD /* RouteSights.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2482729874E68752A7848482 /* RouteSights.swift */; };
 		25AF13FB386AB401DB69E88D /* RecapStats.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6391BD92658BE4D34DC5D419 /* RecapStats.swift */; };
 		2BBF39D8B8EE2F841EED43B7 /* Trip.swift in Sources */ = {isa = PBXBuildFile; fileRef = E28AABD470AE2DD5C1BC709E /* Trip.swift */; };
 		2D36575893B23762024A51FF /* ExploreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6314B08BF19F7A9AB06F429 /* ExploreTests.swift */; };
@@ -130,6 +131,7 @@
 		116AF3B5B021B237AC00888A /* Route.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Route.swift; sourceTree = "<group>"; };
 		12E1D7540D67352C3D74FFD0 /* Maps */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Maps; sourceTree = SOURCE_ROOT; };
 		22B6C5C8FFEF796F75893CB0 /* RecapJournalTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecapJournalTests.swift; sourceTree = "<group>"; };
+		2482729874E68752A7848482 /* RouteSights.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouteSights.swift; sourceTree = "<group>"; };
 		24F151E7102A59C724BE9AB2 /* Navigator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Navigator.swift; sourceTree = "<group>"; };
 		2507E7CD9B150BBCA1094DA9 /* TripLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TripLibrary.swift; sourceTree = "<group>"; };
 		316EA9C5E117CA508B921EA7 /* TripEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TripEditor.swift; sourceTree = "<group>"; };
@@ -241,6 +243,7 @@
 				342F2B5541CAE993912DA595 /* RideMoments.swift */,
 				F8DE7F13C73306F530506BF8 /* RideSchedule.swift */,
 				116AF3B5B021B237AC00888A /* Route.swift */,
+				2482729874E68752A7848482 /* RouteSights.swift */,
 				87FFBF6B9F38E2A9EAA91540 /* SimulatorReview.swift */,
 				E0D1D06A3CD7380763146425 /* Tools.swift */,
 				E28AABD470AE2DD5C1BC709E /* Trip.swift */,
@@ -575,6 +578,7 @@
 				47B375BD00FA3F4CACE59A8E /* RideMoments.swift in Sources */,
 				74013E2BFE970F348FBBC0EA /* RideSchedule.swift in Sources */,
 				BA51D8C243D020F865475E73 /* Route.swift in Sources */,
+				204BA2EAEC87996AF4EFA8CD /* RouteSights.swift in Sources */,
 				6990A2944A63E9871D72D33F /* SimulatorReview.swift in Sources */,
 				AC6B461B0113577B62956E95 /* Tools.swift in Sources */,
 				2BBF39D8B8EE2F841EED43B7 /* Trip.swift in Sources */,
@@ -742,7 +746,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 9;
+				CURRENT_PROJECT_VERSION = 10;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
@@ -763,7 +767,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LEEN_BUNDLE_ID = com.example.HetLeen;
-				MARKETING_VERSION = 1.6;
+				MARKETING_VERSION = 1.6.1;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -812,7 +816,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 9;
+				CURRENT_PROJECT_VERSION = 10;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -827,7 +831,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LEEN_BUNDLE_ID = com.example.HetLeen;
-				MARKETING_VERSION = 1.6;
+				MARKETING_VERSION = 1.6.1;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";

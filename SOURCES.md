@@ -36,3 +36,11 @@ The app's **Map settings → Maps & photo credits** page and [Photos.json](HetLe
 * [Dreef - Het Leen - Eeklo - 2022](https://commons.wikimedia.org/wiki/File:Dreef_-_Het_Leen_-_Eeklo_-_2022.jpg) — Spotter2, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0).
 * [Uitkijktoren - Het Leen - Eeklo - 2026](https://commons.wikimedia.org/wiki/File:Uitkijktoren_-_Het_Leen_-_Eeklo_-_2026.jpg) — Spotter2, [CC0](https://creativecommons.org/publicdomain/zero/1.0/deed.en).
 * [Eeklo Dam Het Leen vijver - 227719 - onroerenderfgoed](https://commons.wikimedia.org/wiki/File:Eeklo_Dam_Het_Leen_vijver_-_227719_-_onroerenderfgoed.jpg) — Nele Vanmaele · Onroerend Erfgoed, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0).
+
+## Landmarks
+
+The nine optional landmarks use the public [Inventaris Onroerend Erfgoed](https://inventaris.onroerenderfgoed.be/) records of Agentschap Onroerend Erfgoed, consulted 2 January 2027. Each pin represents the centre of the site's mapped extent, converted from Belgian Lambert 72 to WGS84. Public access points can differ. The app measures distances from the supplied GPX and includes original English and Ukrainian descriptions.
+
+- [Oostveldkerk](https://inventaris.onroerenderfgoed.be/erfgoedobjecten/47941) and [Villa des Acacias](https://inventaris.onroerenderfgoed.be/erfgoedobjecten/47643) in Eeklo.
+- [Onze-Lieve-Vrouw-ten-Hove](https://inventaris.onroerenderfgoed.be/erfgoedobjecten/33268), [Bevende Hazelaar](https://inventaris.onroerenderfgoed.be/erfgoedobjecten/131580), [Bauwens mill](https://inventaris.onroerenderfgoed.be/erfgoedobjecten/33243) and [the war memorial](https://inventaris.onroerenderfgoed.be/erfgoedobjecten/212481) in Waarschoot.
+- [De Schepper villa and brewery](https://inventaris.onroerenderfgoed.be/erfgoedobjecten/33232), [Sint-Mauruskerk](https://inventaris.onroerenderfgoed.be/erfgoedobjecten/33694) and [Hoeve De Haven](https://inventaris.onroerenderfgoed.be/erfgoedobjecten/33235) near Beke. The former church also documents its [history and current use](https://www.bekekerk.be/historiek/).
