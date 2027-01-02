@@ -366,8 +366,7 @@ struct Guidance: View {
                 Spacer(minLength:1)
                 Image(systemName:"chevron.right").font(.subheadline.bold())
             }.padding(13).foregroundStyle(.white)
-                .background(off ? Color(hex:0xA84419) : Color(hex:0x075841),in:RoundedRectangle(cornerRadius:22))
-                .shadow(color:.black.opacity(0.2),radius:5,y:2)
+                .contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityIdentifier("guidance")
     }
 }

@@ -87,11 +87,11 @@ import QuartzCore
 
     static func run(_ ride:Ride,_ context:ModelContext) async {
         guard !sections.isEmpty else { return }
-        if sections == "walkAhead" || sections == "walkArrival" {
+        if ["walkAhead","walkArrival","nearFinish"].contains(sections) {
             ride.showRoute()
             ride.start()
             let remaining = sections == "walkAhead" ? 199.9 : 7.0
-            let distance = ride.track.stops[12].meters - remaining
+            let distance = sections == "nearFinish" ? ride.track.length - 508 : ride.track.stops[12].meters - remaining
             ride.workout.progress = distance
             ride.workout.distance = distance
             ride.workout.moving = distance/5

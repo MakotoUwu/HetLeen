@@ -216,6 +216,28 @@ import XCTest
         XCTAssertTrue(card.waitForExistence(timeout:4))
     }
 
+    func testPerspectiveAndGuidanceStayAligned() {
+        app.launchArguments = ["-AppleLanguages","(en)","-isolatedTrips","-ReviewSections","nearFinish",
+                               "-hapticTurns","NO","-voiceTurns","NO"]
+        app.launch()
+        let nav = app.buttons["guidance"], tilt = app.buttons["perspective"]
+        XCTAssertTrue(nav.waitForExistence(timeout:10))
+        XCTAssertTrue(tilt.waitForExistence(timeout:5))
+        let initial = tilt.label
+        for _ in 0..<2 {
+            XCTAssertTrue(tilt.isHittable)
+            XCTAssertTrue(nav.isHittable)
+            XCTAssertEqual(nav.frame.midY,tilt.frame.midY,accuracy:1.5)
+            XCTAssertEqual(nav.frame.height,tilt.frame.height,accuracy:1.5)
+            XCTAssertGreaterThanOrEqual(tilt.frame.width,44)
+            capture("Guidance " + tilt.label)
+            let prior = tilt.label
+            press("perspective")
+            XCTAssertNotEqual(tilt.label,prior)
+        }
+        XCTAssertEqual(tilt.label,initial)
+    }
+
     func testFindBikeWhilePausedLeavesRecordingPaused() {
         app.launchArguments = ["-AppleLanguages","(en)","-isolatedTrips","-ReviewSections","walkArrival",
                                "-hapticTurns","NO","-voiceTurns","NO"]

@@ -1,8 +1,101 @@
 import XCTest
 import UIKit
+@preconcurrency import MapLibre
+import CoreLocation
 @testable import HetLeen
 
 final class MapTests: XCTestCase {
+    @MainActor func testRecordedWalkNeverBecomesACyclingDetour() async throws {
+        let file = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let ride = Ride(testFile:file)
+        ride.showRoute()
+        ride.start()
+        let stop = ride.track.stops[12]
+        let dial = NorthDial()
+        func scene() -> VectorMap {
+            VectorMap(ride:ride, style:VectorStyle(theme:.atlas,networks:true,surfaces:false,
+                trails:false,amenities:true,version:0),dial:dial,wantsPhone:false,showsCourse:false,
+                mode:.centered,pitch:0,autoZoom:false,locked:false,zoom:0,reset:ride.resetMap,
+                browsing:false,walking:ride.walkMap,includesParkWalk:true,showTrails:false,
+                reduceMotion:true,progress:ride.progress,position:ride.position,heading:0,
+                northUp:true,following:false,parking:ride.bike,visited:ride.visited,
+                routeRevision:ride.routeRevision,walkStopID:ride.walkStopID,
+                trailVersion:ride.trailVersion,rejoinRevision:ride.navigator.rejoinRevision,onPitch:{ _ in })
+        }
+        let atlas = Atlas(scene())
+        let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene:windowScene)
+        window.rootViewController = UIViewController()
+        atlas.frame = window.bounds
+        window.rootViewController?.view.addSubview(atlas)
+        window.isHidden = false
+        defer {
+            atlas.close()
+            window.isHidden = true
+            ride.pause()
+            try? FileManager.default.removeItem(at:file)
+        }
+        for _ in 0..<100 where dial.map?.style?.layer(withIdentifier:"trail") == nil {
+            try await Task.sleep(for:.milliseconds(50))
+        }
+        let style = try XCTUnwrap(dial.map?.style)
+        func layer(_ id:String) throws -> MLNLineStyleLayer {
+            try XCTUnwrap(style.layer(withIdentifier:id) as? MLNLineStyleLayer,id)
+        }
+        func fix(_ point:Geo,_ seconds:Double) {
+            ride.receive(CLLocation(coordinate:point.cl,altitude:5,horizontalAccuracy:3,verticalAccuracy:3,
+                course:0,speed:1.5,timestamp:Date().addingTimeInterval(seconds)))
+        }
+        fix(stop.point,-10)
+        ride.walk(stopID:12)
+        fix(Geo(stop.point.lat+0.00012,stop.point.lon),0)
+        ride.retrace()
+        atlas.refresh(scene())
+        let walkSource = try XCTUnwrap(style.source(withIdentifier:"breadcrumb") as? MLNShapeSource)
+        XCTAssertNotNil(walkSource.shape)
+        XCTAssertTrue(try layer("trail").isVisible)
+        XCTAssertTrue(try layer("back").isVisible)
+        XCTAssertFalse(try layer("rejoin").isVisible)
+        XCTAssertNotEqual(try layer("trail").sourceIdentifier,try layer("rejoin").sourceIdentifier)
+        let total = try XCTUnwrap(ride.workout.walks?.total)
+        XCTAssertGreaterThan(total,10)
+        ride.resumeCycling()
+        atlas.refresh(scene())
+        for name in ["trail","trail-rim","back","rejoin"] {
+            XCTAssertFalse(try layer(name).isVisible,name)
+        }
+        XCTAssertNil(walkSource.shape)
+        XCTAssertTrue(try layer("walk-overlay").isVisible)
+        XCTAssertEqual(ride.workout.walks?.total,total)
+        ride.undoLastAction()
+        atlas.refresh(scene())
+        XCTAssertNotNil(walkSource.shape)
+        XCTAssertTrue(try layer("trail").isVisible)
+        XCTAssertTrue(try layer("back").isVisible)
+
+        // A real cycling detour still works and is removed on pause.
+        ride.resumeCycling()
+        ride.position = Geo(51.18288,3.601905)
+        ride.workout.progress = ride.track.stops[2].meters
+        ride.deviation = 128
+        ride.lastFix = Date()
+        ride.navigator.update(ride)
+        for _ in 0..<200 where ride.navigator.calculating {
+            try await Task.sleep(for:.milliseconds(20))
+        }
+        XCTAssertNotNil(ride.navigator.rejoin)
+        atlas.refresh(scene())
+        XCTAssertTrue(try layer("rejoin").isVisible)
+        XCTAssertTrue(try layer("rejoin-rim").isVisible)
+        XCTAssertFalse(try layer("trail").isVisible)
+        XCTAssertNil(walkSource.shape)
+        ride.pause()
+        atlas.refresh(scene())
+        XCTAssertFalse(try layer("rejoin").isVisible)
+        XCTAssertFalse(try layer("rejoin-rim").isVisible)
+        XCTAssertTrue(try layer("walk-overlay").isVisible)
+    }
+
     func testNearbyNamesFollowActualLocationsInsideAllBundledMaps() throws {
         let places = Settlement.bundled
         XCTAssertFalse(places.isEmpty)

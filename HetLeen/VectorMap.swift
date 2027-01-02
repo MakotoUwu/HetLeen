@@ -153,6 +153,9 @@ struct VectorMap: UIViewRepresentable {
     private var easeOnLayout = false
     private var cameraMove: UUID?
     private var progressSource: MLNShapeSource?
+    // Retain the exact objects we update. A fresh style lookup may return
+    // a different wrapper with a nil shape even while a line is rendered.
+    private var liveSources: [String:MLNShapeSource] = [:]
     private var drawnWalkID: Int?
     private var lastProgress = -100.0
     private var lastPosition: Geo?
@@ -283,6 +286,7 @@ struct VectorMap: UIViewRepresentable {
             let url = try config.style.write(packs:area.map { [$0] } ?? [])
             activePack = area
             files.append(url); ready = false; progressSource = nil
+            liveSources.removeAll()
             map.styleURL = url
         } catch {
             Task { @MainActor in self.ride.message = error.localizedDescription }
@@ -330,7 +334,7 @@ struct VectorMap: UIViewRepresentable {
         if geometry || destinationChanged || next.visited != old.visited || next.parking != old.parking || timingChanged {
             rebuildButtons()
         } else if old.arrivals != next.arrivals { updateArrivalLabels() }
-        if destinationChanged && !geometry, ready, let style = map.style { updateDestination(style) }
+        if destinationChanged && !geometry && ready { updateDestination() }
         if changed {
             // Resolve the destination against the final panel height. Starting
             // before layout would cause a second, abrupt camera reset on resize.
@@ -566,16 +570,22 @@ struct VectorMap: UIViewRepresentable {
         return MLNMultiPolyline(polylines:lines)
     }
     private func refreshDetours(_ style:MLNStyle) {
-        let walking = config.walking
-        let legs = walking ? ride.walkSegments : ride.navigator.rejoin?.segments ?? []
-        let returning = walking && ride.retracing ? ride.returnSegments : []
-        let shapes = [legs, returning]
-        for (i, key) in ["breadcrumb", "return"].enumerated() {
-            guard let source = style.source(withIdentifier:key) as? MLNShapeSource else { continue }
-            let lines = shapes[i].filter { $0.count >= 2 }
-            if !lines.isEmpty { source.shape = shape(lines) }
+        // A recording and a cycling detour must never share geometry, even
+        // for a single frame during a mode switch or a pending tile update.
+        func update(_ key:String, _ legs:[[Geo]], layers:[String]) {
+            guard let source = liveSources[key] else { return }
+            let visible = legs.contains { $0.count > 1 }
+            if visible { source.shape = shape(legs) }
             else if source.shape != nil { source.shape = nil }
+            for name in layers {
+                guard let layer = style.layer(withIdentifier:name), layer.isVisible != visible else { continue }
+                layer.isVisible = visible
+            }
         }
+        let walking = config.walking
+        update("breadcrumb", walking ? ride.walkSegments : [], layers:["trail-rim","trail"])
+        update("return", walking && ride.retracing ? ride.returnSegments : [], layers:["back"])
+        update("rejoin-path", walking ? [] : ride.navigator.rejoin?.segments ?? [], layers:["rejoin-rim","rejoin"])
     }
 
     // Keep the bike GPX and the most recently selected walk in their native
@@ -594,7 +604,7 @@ struct VectorMap: UIViewRepresentable {
                 layer.isVisible = visible
             }
         }
-        show(["approach","rim","active","done","rejoin"],!walking)
+        show(["approach","rim","active","done"],!walking)
         // A free walk has no foot-guide. Keep the saved paths underneath
         // the recorded trail until a specific guide is selected.
         show(["walk-outline","walk-overlay"],!planned)
@@ -602,22 +612,22 @@ struct VectorMap: UIViewRepresentable {
         show(["foot-rim","foot-active"],planned)
         show(["guide-space"],!planned)
         show(["foot-space"],planned)
-        show(["trail","back"],walking)
-        updateDestination(style)
+        updateDestination()
         refreshDetours(style)
     }
 
-    private func updateDestination(_ style:MLNStyle) {
-        guard let s = style.source(withIdentifier:"nearby") as? MLNShapeSource else { return }
+    private func updateDestination() {
+        guard let s = liveSources["nearby"] else { return }
         if let path = config.destination?.path, path.count > 1 { s.shape = shape([path]) }
         else if s.shape != nil { s.shape = nil }
     }
 
     private func drawTrack(_ style:MLNStyle) {
-        for name in ["done","active","rim","context-rim","context","foot-rim","foot-active","approach","walk-outline","walk-overlay","trail-rim","trail","rejoin","back","nearby-rim","nearby-path","guide-space","foot-space"] {
+        liveSources.removeAll()
+        for name in ["done","active","rim","context-rim","context","foot-rim","foot-active","approach","walk-outline","walk-overlay","trail-rim","trail","rejoin-rim","rejoin","back","nearby-rim","nearby-path","guide-space","foot-space"] {
             if let layer = style.layer(withIdentifier:name) { style.removeLayer(layer) }
         }
-        for name in ["guide","foot-guide","progress","rental","side-tracks","breadcrumb","return","nearby"] {
+        for name in ["guide","foot-guide","progress","rental","side-tracks","breadcrumb","return","rejoin-path","nearby"] {
             if let source = style.source(withIdentifier:name) { style.removeSource(source) }
         }
         progressSource = nil; lastProgress = -100; drawnWalkID = nil
@@ -664,16 +674,21 @@ struct VectorMap: UIViewRepresentable {
             line("walk-outline",foot,night ? .black : .white,7.6,dashLength:10)
             line("walk-overlay",foot,UIColor(Color(hex:night ? 0xC7A6FF : 0x7543C7)),5,dashLength:10)
         }
-        let crumbs = MLNShapeSource(identifier:"breadcrumb",shape:nil,options:nil)
-        let back = MLNShapeSource(identifier:"return",shape:nil,options:nil)
-        style.addSource(crumbs)
-        style.addSource(back)
+        func liveSource(_ id:String) -> MLNShapeSource {
+            let source = MLNShapeSource(identifier:id,shape:nil,options:nil)
+            style.addSource(source)
+            liveSources[id] = source
+            return source
+        }
+        let crumbs = liveSource("breadcrumb")
+        let back = liveSource("return")
+        let rejoin = liveSource("rejoin-path")
         line("trail-rim",crumbs,night ? .black : .white,10)
         line("trail",crumbs,UIColor(Color.violet),6.5)
-        line("rejoin",crumbs,UIColor(Color(hex:0xD7511A)),6.5)
+        line("rejoin-rim",rejoin,night ? .black : .white,10)
+        line("rejoin",rejoin,UIColor(Color(hex:0xD7511A)),6.5)
         line("back",back,.white,3,true)
-        let nearby = MLNShapeSource(identifier:"nearby",shape:nil,options:nil)
-        style.addSource(nearby)
+        let nearby = liveSource("nearby")
         line("nearby-rim",nearby,night ? .black : .white,8)
         line("nearby-path",nearby,.systemBlue,5,true)
         updateTrackMode(style)

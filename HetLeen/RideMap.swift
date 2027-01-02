@@ -101,34 +101,53 @@ struct RideMap: View {
         .padding(4).background(Color(uiColor:.systemBackground),in:.capsule)
         .shadow(color:.black.opacity(0.12),radius:6,y:2)
     }
+    private func togglePerspective() {
+        if ride.follow && !ride.walkMap { viewMode = angled ? .ahead : .perspective }
+        else { browsingTilt.toggle() }
+    }
+
+    private var perspectiveLabel: some View {
+        Text(angled ? "2D" : "3D").font(.system(size:16,weight:.heavy,design:.rounded))
+    }
+
     @ViewBuilder func controls(top: Double) -> some View {
         VStack {
-            HStack(alignment:.top) {
-                if ride.active && !ride.walkMap {
-                    Guidance().padding(.trailing,3)
-                } else if ride.browsing {
-                    settings
-                    Spacer()
-                } else {
-                    if ride.active {
-                        settings
-                    } else {
-                        button("xmark",t("Close route","Закрити маршрут")) { ride.browseMap() }
-                            .accessibilityIdentifier("closeRoute")
-                    }
-                    Spacer()
-                    modePicker
-                    Spacer()
+            if ride.active && !ride.walkMap {
+                HStack(spacing:0) {
+                    Guidance()
+                    Rectangle().fill(.white.opacity(0.27)).frame(width:1).padding(.vertical,14)
+                    Button(action:togglePerspective) {
+                        perspectiveLabel.foregroundStyle(.white)
+                            .frame(width:61).frame(maxHeight:.infinity)
+                            .contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityIdentifier("perspective")
                 }
-                Button {
-                    if ride.follow && !ride.walkMap { viewMode = angled ? .ahead : .perspective }
-                    else { browsingTilt.toggle() }
-                } label: {
-                    Text(angled ? "2D" : "3D").font(.system(size:16,weight:.heavy,design:.rounded))
-                        .frame(width:46,height:46).foregroundStyle(angled ? Color.white : Color.primary)
-                        .background(angled ? Color.pine : Color(uiColor:.systemBackground),in:Circle())
-                        .shadow(color:.black.opacity(0.15),radius:6,y:2)
-                }.buttonStyle(.plain).accessibilityIdentifier("perspective")
+                .fixedSize(horizontal:false,vertical:true)
+                .background(ride.offRoute ? Color(hex:0xA84419) : Color(hex:0x075841),in:RoundedRectangle(cornerRadius:22))
+                .shadow(color:.black.opacity(0.2),radius:5,y:2)
+            } else {
+                HStack {
+                    if ride.browsing {
+                        settings
+                        Spacer()
+                    } else {
+                        if ride.active {
+                            settings
+                        } else {
+                            button("xmark",t("Close route","Закрити маршрут")) { ride.browseMap() }
+                                .accessibilityIdentifier("closeRoute")
+                        }
+                        Spacer()
+                        modePicker
+                        Spacer()
+                    }
+                    Button(action:togglePerspective) {
+                        perspectiveLabel.frame(width:46,height:46)
+                            .foregroundStyle(angled ? Color.white : Color.primary)
+                            .background(angled ? Color.pine : Color(uiColor:.systemBackground),in:Circle())
+                            .shadow(color:.black.opacity(0.15),radius:6,y:2)
+                    }.buttonStyle(.plain).accessibilityIdentifier("perspective")
+                }
             }
             NavigationAccessory()
             if ride.walkMap, let place = ride.nearbyDestination {
