@@ -127,6 +127,11 @@ struct Dashboard: View {
             }
         }
     }
+    private var tabsButton: some View {
+        Button { ride.showTabs.toggle() } label: {
+            Disk(symbol:ride.showTabs ? "arrow.up.left.and.arrow.down.right" : "list.bullet",label:t("Show or hide tabs","Вкладки"))
+        }.buttonStyle(.plain).accessibilityIdentifier("tabs")
+    }
     var walkPanel: some View {
         let id = ride.walkStopID
         let exploring = ride.mode == .walking && (id == nil || ride.retracing)
@@ -164,6 +169,10 @@ struct Dashboard: View {
                     Button { ride.pause() } label: { Disk(symbol:"pause.fill",label:t("Pause","Пауза")) }
                 }
             }
+            if ride.mode == .walking {
+                let paths = ride.mappedWalks
+                if ride.walkTrack == nil || paths.count > 1 { SavedWalkPicker(walks:paths) }
+            }
             if !ride.previewing {
                 HStack {
                     Button { ride.panel = .parking } label: {
@@ -179,6 +188,7 @@ struct Dashboard: View {
                 }.font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.8)
             }
             HStack {
+                if ride.active { tabsButton }
                 if ride.mode == .walking, ride.bike != nil, ride.walkDistance > 0 {
                     Button {
                         if ride.retracing { ride.stopRetracing() } else { ride.retrace() }
@@ -251,8 +261,7 @@ struct Dashboard: View {
                 }.font(.subheadline.bold())
             }
             HStack(spacing:12) {
-                Button { ride.showTabs.toggle() } label: { Disk(symbol:ride.showTabs ? "arrow.up.left.and.arrow.down.right" : "list.bullet",label:t("Show or hide tabs","Вкладки")) }
-                    .buttonStyle(.plain).accessibilityIdentifier("tabs")
+                tabsButton
                 Button { ride.paused ? ride.resume() : ride.pause() } label: {
                     Label(ride.restoredWalking ? t("Continue walk","Далі пішки") : ride.paused ? t("Resume","Далі") : t("Pause","Пауза"),systemImage:ride.paused ? "play.fill" : "pause.fill")
                 }.buttonStyle(Primary()).accessibilityIdentifier("pause")

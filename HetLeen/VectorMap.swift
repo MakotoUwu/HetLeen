@@ -501,7 +501,7 @@ struct VectorMap: UIViewRepresentable {
             let fitTrail = log.count > 1 && (ride.retracing || ride.walkTrack == nil)
             let freeWalkCenter:Geo? = config.walking && ride.walkTrack == nil && !fitTrail
                 ? ride.bike ?? ride.walkPoint ?? config.position ?? ride.track.at(ride.progress) : nil
-            let inspection = config.walking ? nil : ride.inspectedWalkID.flatMap { ride.plannedWalk(at:$0) }
+            let inspection = ride.inspectedWalkID.flatMap { ride.plannedWalk(at:$0, includingSkipped:true) }
             if config.browsing {
                 var point = Self.browseCenter(ride,packs:packs)
                 var zoom = ride.focusPoint == nil ? 13.5 : 15.3
@@ -521,11 +521,13 @@ struct VectorMap: UIViewRepresentable {
                 var points = track.points
                 if let destination = config.destination, let path = destination.path, path.count > 1 {
                     points = path + [destination.point]
+                } else if let inspection, let walk = inspection.path {
+                    // An explicit Show walk request takes priority over the recorded
+                    // trail. The user's retrace stays available through Full route.
+                    points = walk.points + [inspection.stop.point]
                 } else if fitTrail { points = log + [ride.bike,config.position].compactMap { $0 } }
                 else if config.walking, ride.trip == nil { points.append(contentsOf:ParkData.pois.map(\.point)) }
-                else if let inspection, let walk = inspection.path {
-                    points = walk.points + [inspection.stop.point]
-                } else if !config.walking {
+                else if !config.walking {
                     for walk in ride.plannedWalks {
                         if let path = walk.path { points.append(contentsOf:path.points) }
                     }
@@ -544,7 +546,7 @@ struct VectorMap: UIViewRepresentable {
                 flat.pitch = 0
                 let extra = config.destination == nil ? 0 : min(62,bounds.height*0.12)
                 var padding = UIEdgeInsets(top:v+extra,left:h,bottom:v*0.80,right:h)
-                if inspection != nil {
+                if inspection != nil && !config.walking {
                     // Leave room for both guidance rows, the map buttons
                     // and the cycling controls above the panel.
                     padding = UIEdgeInsets(top:min(258,bounds.height*0.48),left:min(84,bounds.width*0.22),
@@ -592,7 +594,10 @@ struct VectorMap: UIViewRepresentable {
                 layer.isVisible = visible
             }
         }
-        show(["approach","rim","active","walk-outline","walk-overlay","done","rejoin"],!walking)
+        show(["approach","rim","active","done","rejoin"],!walking)
+        // A free walk has no foot-guide. Keep the saved paths underneath
+        // the recorded trail until a specific guide is selected.
+        show(["walk-outline","walk-overlay"],!planned)
         show(["context-rim","context"],walking && !planned)
         show(["foot-rim","foot-active"],planned)
         show(["guide-space"],!planned)
@@ -652,7 +657,7 @@ struct VectorMap: UIViewRepresentable {
         updateProgress()
         // Planned paths stay independent of the general walking network.
         // Match the dash spacing across both widths so shared roads show through.
-        let walks = ride.plannedWalks.compactMap(\.path).flatMap(\.segments)
+        let walks = ride.visibleWalks.compactMap(\.path).flatMap(\.segments)
         if !walks.isEmpty {
             let foot = MLNShapeSource(identifier:"side-tracks",shape:shape(walks),options:nil)
             style.addSource(foot)
@@ -785,7 +790,7 @@ struct VectorMap: UIViewRepresentable {
                 let shared = ride.plannedWalk(at:0) != nil && ride.plannedWalk(at:end) == nil ? 0 : end
                 indices.insert(shared,at:0)
             }
-            let walks = Dictionary(uniqueKeysWithValues:ride.plannedWalks.map { ($0.stop.id,$0) })
+            let walks = Dictionary(uniqueKeysWithValues:ride.visibleWalks.map { ($0.stop.id,$0) })
             // Reserve the start (or shared finish) first. At overview zoom a
             // nearby walking pin can otherwise hide the start of the ride.
             let rest = indices.dropFirst()

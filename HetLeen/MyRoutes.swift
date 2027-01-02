@@ -91,6 +91,23 @@ struct TripsView: View {
                 Button { ride.tab = 0 } label: {
                     Label(t("Back to the current ride","До поточної поїздки"),systemImage:"arrow.uturn.left")
                 }
+                let walks = ride.mappedWalks
+                if !walks.isEmpty {
+                    Section(t("Walks on this route","Прогулянки на маршруті")) {
+                        ForEach(walks, id: \.stop.id) { walk in
+                            Button { ride.showWalkRoute(at:walk.stop.id) } label: {
+                                HStack(spacing:12) {
+                                    Image(systemName:"figure.walk").foregroundStyle(Color.violet)
+                                    Text(walk.subtitle).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                                    Spacer()
+                                    Image(systemName:"map").foregroundStyle(Color.violet)
+                                }.padding(.vertical,6)
+                            }
+                            .accessibilityHint(t("Show this walking route on the map.","Показати цю прогулянку на карті."))
+                            .accessibilityIdentifier("routeWalk-\(walk.stop.id)")
+                        }
+                    }
+                }
                 Text(t("Finish the ride or preview to switch routes.","Завершіть поїздку або перегляд, щоб змінити маршрут."))
                     .font(.subheadline).foregroundStyle(.secondary)
             }

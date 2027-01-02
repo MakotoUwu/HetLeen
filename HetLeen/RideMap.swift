@@ -28,7 +28,7 @@ struct RideMap: View {
                                                     following:ride.follow,walking:ride.walkMap,moving:ride.movingCourse),
                     showsCourse:ride.previewing || ride.movingCourse,
                     mode:mode, pitch:pitch,autoZoom:autoZoom,locked:locked,zoom:zoom,reset:ride.resetMap,
-                    browsing:ride.browsing,walking:ride.walkMap,includesParkWalk:ride.includesParkWalk,
+                    browsing:ride.browsing,walking:ride.walkMap,includesParkWalk:ride.includesParkWalk || ride.inspectingParkWalk,
                     showTrails:layers.trails || ride.walkMap,
                     reduceMotion:reduceMotion,progress:ride.progress,position:ride.actualPosition,heading:ride.direction,
                     northUp:ride.northUp,following:ride.follow,parking:ride.bike,visited:ride.visited,
@@ -66,6 +66,15 @@ struct RideMap: View {
         HStack(spacing:0) {
             ForEach([false,true],id:\.self) { walk in
                 Button {
+                    if walk && ride.walkMap {
+                        if let id = ride.walkStopID, ride.walkTrack != nil {
+                            ride.showWalkRoute(at:id)
+                        } else if let nearest = ride.mappedWalks.min(by:{
+                            abs($0.stop.meters-ride.progress) < abs($1.stop.meters-ride.progress)
+                        }) { ride.showWalkRoute(at:nearest.stop.id) }
+                        else { ride.overview() }
+                        return
+                    }
                     guard ride.walkMap != walk else { return }
                     if walk { ride.walk() }
                     else if ride.mode == .walking { ride.panel = .parking }

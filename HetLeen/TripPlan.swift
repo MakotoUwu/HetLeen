@@ -139,7 +139,10 @@ struct TripStopView: View {
                     }
                     if !stop.note.isEmpty { Text(stop.note).lineSpacing(4).textSelection(.enabled) }
                     if stop.isWalk {
-                        Button { ride.walk(stopID:index) } label: {
+                        Button {
+                            if stop.walk != nil { ride.showWalkRoute(at:index) }
+                            else { ride.walk(stopID:index) }
+                        } label: {
                             Label(walkAction(stop),systemImage:"figure.walk")
                         }.buttonStyle(Primary()).accessibilityIdentifier("tripStopWalk")
                         if stop.walk == nil {
@@ -149,7 +152,10 @@ struct TripStopView: View {
                         }
                     }
                     TripPreviewMap(trip:trip,selected:stop)
-                    Button { ride.showOnMap(point.point) } label: {
+                    Button {
+                        if stop.walk != nil { ride.showWalkRoute(at:index) }
+                        else { ride.showOnMap(point.point) }
+                    } label: {
                         Label(t("Show on map","На карті"),systemImage:"map.fill")
                     }.buttonStyle(Primary(secondary:true)).accessibilityIdentifier("tripStopMap")
                     NearbyPlaces(point:point.point)

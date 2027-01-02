@@ -3,12 +3,12 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['docs/releases/1.6.6.md']
+    paths: ['docs/releases/1.6.7.md']
 
 permissions: {}
 
 concurrency:
-  group: hetleen-ipa-v1.6.6
+  group: hetleen-ipa-v1.6.7
   cancel-in-progress: false
 
 jobs:
@@ -17,7 +17,7 @@ jobs:
       github.repository == 'MakotoUwu/HetLeen' &&
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'workflow_dispatch' ||
-       github.event.head_commit.message == 'Release Het Leen 1.6.6 for Sideloadly')
+       github.event.head_commit.message == 'Release Het Leen 1.6.7 for Sideloadly')
     runs-on: xcode-27
     timeout-minutes: 20
     permissions:
@@ -35,13 +35,13 @@ jobs:
         env:
           DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
         run: Tools/build-ipa.sh
-      - name: Publish v1.6.6 with the IPA and checksum
+      - name: Publish v1.6.7 with the IPA and checksum
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          (cd build && shasum -a 256 -c HetLeen-1.6.6-unsigned.ipa.sha256)
-          gh release create v1.6.6 \
-            build/HetLeen-1.6.6-unsigned.ipa build/HetLeen-1.6.6-unsigned.ipa.sha256 \
+          (cd build && shasum -a 256 -c HetLeen-1.6.7-unsigned.ipa.sha256)
+          gh release create v1.6.7 \
+            build/HetLeen-1.6.7-unsigned.ipa build/HetLeen-1.6.7-unsigned.ipa.sha256 \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "Het Leen 1.6.6 · Saved walks on the cycling map" --notes-file docs/releases/1.6.6.md
-          gh release view v1.6.6 --repo "$GITHUB_REPOSITORY" --json url,assets
+            --title "Het Leen 1.6.7 · Show a saved path while walking" --notes-file docs/releases/1.6.7.md
+          gh release view v1.6.7 --repo "$GITHUB_REPOSITORY" --json url,assets

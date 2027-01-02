@@ -27,7 +27,7 @@ struct WalkApproach {
 extension Ride {
     var includesParkWalk: Bool { trip == nil && plan.walkMinutes > 0 }
 
-    func plannedWalk(at id:Int) -> PlannedWalk? {
+    func plannedWalk(at id:Int, includingSkipped:Bool = false) -> PlannedWalk? {
         guard track.stops.indices.contains(id) else { return nil }
         let stop = track.stops[id]
         if let trip {
@@ -35,12 +35,26 @@ extension Ride {
             guard item.isWalk else { return nil }
             return PlannedWalk(stop:stop,path:item.walk,name:item.title,minutes:item.minutes)
         }
-        guard id == 12, includesParkWalk else { return nil }
+        guard id == 12, includesParkWalk || includingSkipped else { return nil }
         return PlannedWalk(stop:stop,path:ParkData.walk,name:"Kabouterpad",minutes:plan.walkMinutes)
     }
 
     var plannedWalks: [PlannedWalk] {
         track.stops.indices.compactMap { plannedWalk(at:$0) }
+    }
+
+    // Explicitly viewing the guide still works if its scheduled break is disabled.
+    var inspectingParkWalk: Bool { trip == nil && inspectedWalkID == 12 }
+
+    var visibleWalks: [PlannedWalk] {
+        if inspectingParkWalk, !includesParkWalk, let guide = plannedWalk(at:12, includingSkipped:true) {
+            return [guide]
+        }
+        return plannedWalks
+    }
+
+    var mappedWalks: [PlannedWalk] {
+        plannedWalks.filter { $0.path != nil }
     }
 
     var showingSavedWalkAction: Bool {
@@ -92,15 +106,56 @@ extension Ride {
     }
 }
 
-struct WalkAheadCard: View {
-    @Environment(Ride.self) private var ride
-    let approach: WalkApproach
-    private var accent: Color {
+private extension Color {
+    static var walkInk: Color {
         Color(UIColor { traits in
             traits.userInterfaceStyle == .dark ? UIColor(red:0.81,green:0.72,blue:1,alpha:1)
                 : UIColor(red:0.34,green:0.18,blue:0.64,alpha:1)
         })
     }
+}
+
+struct SavedWalkPicker: View {
+    @Environment(Ride.self) private var ride
+    let walks: [PlannedWalk]
+
+    var body: some View {
+        if let first = walks.first {
+            if walks.count == 1 {
+                Button { ride.showWalkRoute(at:first.stop.id) } label: {
+                    label(first.subtitle)
+                }.buttonStyle(.plain).accessibilityIdentifier("showSavedWalk")
+            } else {
+                Menu {
+                    ForEach(walks,id:\.stop.id) { walk in
+                        Button(walk.subtitle) { ride.showWalkRoute(at:walk.stop.id) }
+                    }
+                } label: {
+                    label(t("Choose a walk","Виберіть прогулянку"))
+                }.accessibilityIdentifier("chooseSavedWalk")
+            }
+        }
+    }
+
+    private func label(_ title:String) -> some View {
+        HStack(spacing:8) {
+            Image(systemName:"figure.walk")
+            Text(title).foregroundStyle(Color.primary).lineLimit(1).minimumScaleFactor(0.8)
+            Spacer(minLength:0)
+            if walks.count == 1 {
+                Text(t("Show walk","На карті")).fixedSize()
+            }
+            Image(systemName:walks.count == 1 ? "map.fill" : "chevron.up.chevron.down")
+        }
+        .font(.subheadline.weight(.semibold)).foregroundStyle(Color.walkInk)
+        .padding(.horizontal,14).frame(minHeight:46)
+        .background(Color.violet.opacity(0.12),in:RoundedRectangle(cornerRadius:16))
+    }
+}
+
+struct WalkAheadCard: View {
+    @Environment(Ride.self) private var ride
+    let approach: WalkApproach
     var body: some View {
         let walk = approach.walk
         let inspecting = ride.inspectedWalkID == walk.stop.id && !ride.follow
@@ -114,12 +169,12 @@ struct WalkAheadCard: View {
                         .frame(width:36,height:36).foregroundStyle(.white).background(Color.violet,in:.circle)
                     VStack(alignment:.leading,spacing:2) {
                         Text(approach.title).font(.system(.headline,design:.rounded,weight:.bold))
-                            .monospacedDigit().foregroundStyle(accent)
+                            .monospacedDigit().foregroundStyle(Color.walkInk)
                         Text(walk.subtitle).font(.caption.weight(.medium)).foregroundStyle(.primary)
                     }.lineLimit(1).minimumScaleFactor(0.8)
                     Spacer(minLength:0)
                     if !approach.atStop {
-                        Image(systemName:inspecting ? "location.fill" : "map.fill").foregroundStyle(accent)
+                        Image(systemName:inspecting ? "location.fill" : "map.fill").foregroundStyle(Color.walkInk)
                     }
                 }.frame(minHeight:48).contentShape(Rectangle())
             }

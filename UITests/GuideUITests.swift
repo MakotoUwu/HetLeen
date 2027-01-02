@@ -116,6 +116,79 @@ import XCTest
         capture("Back to explore")
     }
 
+    func testParkGuideShowsSavedLoopDuringFreeWalk() {
+        app.launchArguments = ["-AppleLanguages","(en)","-isolatedTrips","-ReviewSections","walkAhead",
+                               "-hapticTurns","NO","-voiceTurns","NO"]
+        app.launch()
+        press("quickWalk")
+        XCTAssertTrue(app.buttons["findBikes"].waitForExistence(timeout:6))
+        press("settings")
+        XCTAssertTrue(app.buttons["closeSheet"].waitForExistence(timeout:6))
+        let park = app.buttons["Park maps"].firstMatch
+        for _ in 0..<5 where !park.isHittable { app.swipeUp() }
+        XCTAssertTrue(park.isHittable)
+        park.tap()
+        press("Show walk")
+        XCTAssertTrue(app.buttons["closeSheet"].waitForNonExistence(timeout:5))
+        capture("Show walk from guide")
+        XCTAssertTrue(app.buttons["Pond"].waitForExistence(timeout:5))
+        XCTAssertTrue(app.buttons["findBikes"].exists)
+        XCTAssertTrue(app.buttons["parking"].exists)
+        XCTAssertTrue(app.buttons["returnToRide"].isHittable)
+    }
+
+    func testShowSavedWalkFromMapAndRoutesWhileAlreadyWalking() {
+        app.launchArguments = ["-AppleLanguages","(en)","-isolatedTrips","-ReviewSections","walkAhead",
+                               "-hapticTurns","NO","-voiceTurns","NO"]
+        app.launch()
+        press("quickWalk")
+        XCTAssertTrue(app.buttons["showSavedWalk"].waitForExistence(timeout:6))
+        capture("Free walk shortcut")
+        press("showSavedWalk")
+        XCTAssertTrue(app.buttons["Pond"].waitForExistence(timeout:6))
+        XCTAssertTrue(app.buttons["findBikes"].isHittable)
+        press("findBikes")
+        XCTAssertTrue(app.buttons["Pond"].waitForNonExistence(timeout:5))
+        press("walkMode")
+        XCTAssertTrue(app.buttons["Pond"].waitForExistence(timeout:5))
+        press("findBikes")
+        XCTAssertTrue(app.buttons["Pond"].waitForNonExistence(timeout:5))
+        press("tabs")
+        app.tabBars.buttons["Routes"].tap()
+        XCTAssertTrue(app.buttons["routeWalk-12"].waitForExistence(timeout:5))
+        XCTAssertFalse(app.buttons["tripBuiltIn"].isEnabled)
+        capture("Walks on this route")
+        press("routeWalk-12")
+        XCTAssertTrue(app.buttons["Pond"].waitForExistence(timeout:6))
+        XCTAssertTrue(app.buttons["findBikes"].exists)
+        XCTAssertTrue(app.buttons["parking"].exists)
+        XCTAssertTrue(app.buttons["returnToRide"].isHittable)
+        capture("Walking path from Routes")
+    }
+
+    func testShowOnMapFramesWalkingPathOnCustomRoute() {
+        app.launchArguments = ["-AppleLanguages","(en)","-isolatedTrips"]
+        app.launch()
+        let routes = app.tabBars.buttons["Routes"]
+        XCTAssertTrue(routes.waitForExistence(timeout:12))
+        routes.tap()
+        press("tripCustomize")
+        press("tripEditorSave")
+        XCTAssertTrue(app.buttons["preview"].waitForExistence(timeout:8))
+        app.tabBars.buttons["Highlights"].tap()
+        press("tripHighlight-12")
+        press("tripStopMap")
+        XCTAssertTrue(app.buttons["walkPin"].waitForExistence(timeout:6))
+        XCTAssertTrue(app.buttons["guide"].isHittable)
+        XCTAssertFalse(app.buttons["startRide"].exists)
+        capture("Saved custom path")
+        press("guide")
+        press("tripStopWalk")
+        XCTAssertTrue(app.buttons["walkPin"].waitForExistence(timeout:6))
+        press("rideMode")
+        XCTAssertTrue(app.buttons["startRide"].waitForExistence(timeout:6))
+    }
+
     func testSavedWalkOnCyclingMap() {
         app.launchArguments = ["-AppleLanguages","(en)","-isolatedTrips","-ReviewSections","walkAhead",
                                "-discover","NO","-trails","NO","-hapticTurns","NO","-voiceTurns","NO"]

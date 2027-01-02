@@ -145,7 +145,7 @@ struct StopSheet: View {
                 Text(stop.notes).lineSpacing(4)
                 NearbyPlaces(point:stop.point)
                 if id == 12 {
-                    Button { ride.walk() } label:{ Label(t("Open walking map","Пішохідна карта"),systemImage:"figure.walk") }
+                    Button { ride.showWalkRoute(at:12) } label:{ Label(t("Open walking map","Пішохідна карта"),systemImage:"figure.walk") }
                         .buttonStyle(Primary()).accessibilityIdentifier("walkHere")
                     NavigationLink { Lunch() } label: { Label(t("Lunch at De Bosserie","Обід у De Bosserie"),systemImage:"fork.knife") }
                     NavigationLink { ParkGuide() } label: { Label(t("Tower, ponds & arboretum","Вежа, ставки й дендропарк"),systemImage:"tree") }
@@ -178,7 +178,10 @@ struct StopSheet: View {
                 ShareLink(item:stop.title + timing + "\n" + pin) {
                     Label(passed ? t("Share pin","Поділитися місцем") : t("Share pin and time","Поділитися місцем і часом"),systemImage:"square.and.arrow.up")
                 }.accessibilityIdentifier("meetup")
-                Button { ride.showOnMap(stop.point) } label:{
+                Button {
+                    if id == 12, ride.includesParkWalk { ride.showWalkRoute(at:id) }
+                    else { ride.showOnMap(stop.point) }
+                } label:{
                     Label(t("Show on map","На карті"),systemImage:"map.fill")
                 }.buttonStyle(Primary(secondary:true))
                 Button {
@@ -215,7 +218,7 @@ struct ParkGuide: View {
                 GalleryPhoto(key:"tower").id(ParkLandmark.tower)
                 Text("Kabouterpad · 1.7 km").font(.title2.bold())
                 Text(t("Allow about an hour with photo stops. On weekends and public holidays, keep bikes on the central road. Check park hours and tower access before you visit.", "На прогулянку з фотозупинками відведіть близько години. У вихідні та свята велосипедом можна їхати лише центральною дорогою. Перед візитом перевірте години роботи парку й доступ до вежі."))
-                Button { ride.walk() } label: { Label(t("Show walk","Карта прогулянки"),systemImage:"figure.walk") }.buttonStyle(Primary())
+                Button { ride.showWalkRoute(at:12) } label: { Label(t("Show walk","Карта прогулянки"),systemImage:"figure.walk") }.buttonStyle(Primary())
                 if !ride.previewing {
                     Button { ride.panel = .parking } label: {
                         Label(ride.canSaveBike ? t("Save bike position here","Зберегти місце велосипеда") : t("Locate me for parking","Визначити місце стоянки"),systemImage:"bicycle")

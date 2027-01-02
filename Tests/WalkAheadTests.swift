@@ -40,6 +40,22 @@ final class WalkAheadTests: XCTestCase {
         XCTAssertEqual(ride.walkAhead?.walk.stop.id,12)
     }
 
+    @MainActor func testShowingASkippedGuideDoesNotAddItToThePlan() {
+        let original = UserDefaults.standard.object(forKey:"plan")
+        defer { UserDefaults.standard.set(original,forKey:"plan") }
+        let ride = isolatedRide()
+        ride.plan.skipWalk = true
+        ride.preview()
+        ride.previewMeters = 800
+        ride.showWalkRoute(at:12)
+        XCTAssertEqual(ride.visibleWalks.first?.path?.segments,ParkData.walk?.segments)
+        XCTAssertTrue(ride.walkMap && ride.paused && ride.mappedWalks.isEmpty)
+        ride.returnToRide()
+        XCTAssertTrue(ride.visibleWalks.isEmpty && !ride.walkMap)
+        XCTAssertEqual(ride.previewMeters,800)
+        XCTAssertEqual(ride.plan.skipWalk,true)
+    }
+
     @MainActor func testPreviewUsesRouteDistanceAndKeepsWalkSegmentsSeparate() throws {
         let trip = try plan()
         let ride = isolatedRide(trip)
@@ -133,6 +149,79 @@ final class WalkAheadTests: XCTestCase {
         ride.resumeCycling()
         XCTAssertEqual(ride.mode,.live)
         XCTAssertNil(ride.walkAhead)
+    }
+
+    @MainActor private func sendFix(_ ride:Ride, at point:Geo, time:Date) {
+        ride.receive(CLLocation(coordinate:point.cl,altitude:0,horizontalAccuracy:3,verticalAccuracy:3,
+                                course:0,speed:1.5,timestamp:time))
+    }
+
+    @MainActor private func checkShowWalk(_ ride:Ride, id:Int, file:StaticString = #filePath, line:UInt = #line) {
+        let mode = ride.mode, before = ride.workout
+        ride.panel = ride.trip == nil ? .park : .tripStop(id)
+        ride.tab = ride.trip == nil ? 2 : 4
+        ride.showWalkRoute(at:id)
+        XCTAssertEqual(ride.mode,mode,file:file,line:line)
+        XCTAssertEqual(ride.walkMap,mode == .walking,file:file,line:line)
+        XCTAssertEqual(ride.inspectedWalkID,id,file:file,line:line)
+        XCTAssertFalse(ride.follow,file:file,line:line)
+        XCTAssertNil(ride.panel,file:file,line:line)
+        XCTAssertEqual(ride.tab,0,file:file,line:line)
+        XCTAssertEqual(ride.workout,before,file:file,line:line)
+    }
+
+    @MainActor func testShowGuideWalkAfterParkingFreelyKeepsBikeAndTrail() throws {
+        let ride = isolatedRide()
+        let guide = try XCTUnwrap(ParkData.walk)
+        let bike = ride.track.stops[12].point
+        let now = Date()
+        ride.start()
+        defer { ride.pause() }
+        sendFix(ride,at:bike,time:now.addingTimeInterval(-8))
+        ride.parkAndExplore()
+        sendFix(ride,at:Geo(bike.lat + 0.0001,bike.lon),time:now)
+        XCTAssertNil(ride.walkTrack)
+        XCTAssertEqual(ride.bike,bike)
+        XCTAssertGreaterThan(ride.walkDistance,0)
+        checkShowWalk(ride,id:12)
+        XCTAssertEqual(ride.walkStopID,12)
+        XCTAssertEqual(ride.walkTrack?.segments,guide.segments)
+    }
+
+    @MainActor func testShowSavedPathWhileRidingOrPausedOnlyChangesMap() throws {
+        let ride = isolatedRide(try plan())
+        XCTAssertEqual(ride.mappedWalks.map { $0.stop.id },[2])
+        ride.start()
+        defer { ride.pause() }
+        sendFix(ride,at:ride.track.at(890),time:Date())
+        checkShowWalk(ride,id:2)
+        ride.pause()
+        ride.overview()
+        checkShowWalk(ride,id:2)
+    }
+
+    @MainActor func testInspectAnotherPathDuringPausedFreeWalkAndWhileRetracing() throws {
+        let trip = try plan()
+        let ride = isolatedRide(trip)
+        let now = Date()
+        ride.start()
+        defer { ride.pause() }
+        sendFix(ride,at:ride.track.at(390),time:now.addingTimeInterval(-14))
+        sendFix(ride,at:ride.track.at(400),time:now.addingTimeInterval(-7))
+        ride.walk(stopID:1)
+        sendFix(ride,at:ride.track.at(410),time:now)
+        ride.retrace()
+        XCTAssertFalse(ride.returnSegments.isEmpty)
+        ride.pause()
+        checkShowWalk(ride,id:2)
+        ride.resume()
+        XCTAssertEqual(ride.mode,.walking)
+        XCTAssertEqual(ride.walkStopID,1)
+        XCTAssertNil(ride.walkTrack)
+        XCTAssertTrue(ride.retracing)
+        checkShowWalk(ride,id:2)
+        XCTAssertEqual(ride.walkStopID,2)
+        XCTAssertEqual(ride.walkTrack?.segments,trip.stops[2].walk?.segments)
     }
 
     @MainActor func testNoCountdownAcrossAGapInCyclingTrack() throws {

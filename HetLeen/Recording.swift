@@ -637,6 +637,7 @@ private final class DraftWriter: Sendable {
     }
     func returnToRide() {
         nearbyDestination = nil
+        inspectedWalkID = nil
         if previewing { undoOffer = nil }
         if mode == .walking || restoredWalking {
             resumeCycling()
@@ -781,12 +782,32 @@ private final class DraftWriter: Sendable {
         if !hasFix && panel == nil { panel = .parking }
     }
 
+    // Showing a path is a camera action. It never parks a bike, resumes
+    // a paused workout or starts a second walking log.
+    func showWalkRoute(at id:Int) {
+        guard let walk = plannedWalk(at:id, includingSkipped:true), walk.path != nil else { return }
+        panel = nil
+        routeVisible = true
+        tab = 0
+        if mode == .idle || previewing {
+            if previewing { playing = false }
+            walkMap = true
+            walkStopID = id
+        } else if mode == .walking, walkStopID != id {
+            walkStopID = id
+            persist()
+        }
+        frame()
+        inspectedWalkID = id
+    }
+
     func walk(stopID: Int) {
         guard track.stops.indices.contains(stopID) else { return }
         openWalk(at: stopID)
     }
 
     private func openWalk(at stopID: Int?) {
+        inspectedWalkID = nil
         undoOffer = nil
         nearbyDestination = nil
         routeVisible = true
